@@ -1,0 +1,529 @@
+{
+  "nav": {
+    "fleet": "Fleet",
+    "howItWorks": "How it works",
+    "destinations": "Destinations",
+    "faq": "FAQ",
+    "book": "Book now",
+    "langSwitch": "ES",
+    "transport": "Transfers"
+  },
+  "hero": {
+    "tagline": "Explore Costa Rica at your own pace",
+    "headline1": "Explore",
+    "headline2": "Costa Rica",
+    "headline3": "your way",
+    "subtext": "Which vehicle starts your adventure?",
+    "noHiddenFees": "No hidden fees",
+    "searchLabel": "When do you want to travel?",
+    "dateStart": "Start date",
+    "dateEnd": "End date",
+    "vehicleLabel": "Vehicle",
+    "vehicleAny": "Any vehicle",
+    "searchCta": "Book a vehicle",
+    "cta": "See our fleet"
+  },
+  "trust": {
+    "title": "Why choose us?",
+    "items": [
+      {
+        "title": "Insurance included",
+        "desc": "CDW, personal accident, third-party & theft in every booking"
+      },
+      {
+        "title": "Book in minutes",
+        "desc": "Quote by WhatsApp, no complicated forms"
+      },
+      {
+        "title": "24-hour assistance",
+        "desc": "We support you throughout your Costa Rican adventure"
+      },
+      {
+        "title": "Airport delivery",
+        "desc": "Service at Juan Santamaría (SJO) and Turrialba"
+      }
+    ]
+  },
+  "fleet": {
+    "title": "Our Fleet",
+    "subtitle": "6 vehicles selected for every type of adventure in Costa Rica",
+    "filterAll": "All",
+    "filterEconomy": "Economy",
+    "filterSuv": "SUV",
+    "filterPassengers": "7 passengers",
+    "filter4x4": "4×4",
+    "perDay": "/ day",
+    "approx": "approx.",
+    "deposit": "Deposit",
+    "passengers": "passengers",
+    "luggage": "suitcases",
+    "carryOn": "carry-on",
+    "automatic": "Automatic",
+    "manual": "Manual",
+    "book": "Book",
+    "viewDetail": "View details",
+    "checkAvailability": "Check availability",
+    "available": "Available",
+    "availabilityLimited": "Check availability",
+    "rateRef": "Estimated prices in USD. Reference exchange rate.",
+    "viewCarousel": "Carousel",
+    "viewGrid": "Grid",
+    "vehiclesCount": "{n} vehicles",
+    "noResults": "No vehicles match this filter.",
+    "currencyCRC": "₡ Colones",
+    "currencyUSD": "$ Dollars"
+  },
+  "howItWorks": {
+    "title": "How it works",
+    "subtitle": "Booking your vehicle is simple and fast",
+    "label": "Simple & fast",
+    "ctaButton": "Make a reservation",
+    "steps": [
+      {
+        "number": "01",
+        "title": "Contact us on WhatsApp",
+        "desc": "Message us your dates and destination. We reply in minutes with availability and pricing."
+      },
+      {
+        "number": "02",
+        "title": "Choose your vehicle",
+        "desc": "Select the car that best fits your trip and group. Filter by passengers, drive type, and budget."
+      },
+      {
+        "number": "03",
+        "title": "Reserve with 50% deposit",
+        "desc": "Confirm with half the total. We accept bank transfer, SINPE, cash, and credit card."
+      },
+      {
+        "number": "04",
+        "title": "Receive your vehicle",
+        "desc": "We deliver at our Turrialba branch or Juan Santamaría International Airport (SJO)."
+      }
+    ]
+  },
+  "destinations": {
+    "title": "Popular destinations",
+    "subtitle": "From Turrialba, all of Costa Rica is within reach",
+    "items": [
+      {
+        "name": "Costa Rican Caribbean",
+        "desc": "Puerto Viejo, Cahuita, and the beaches of Limón are just a few hours from Turrialba. Afro-Caribbean culture, coral reefs, and tropical jungle — the closest escape to the sea.",
+        "tag": "Recommended: Suzuki Vitara or Toyota Rush"
+      },
+      {
+        "name": "Arenal & La Fortuna",
+        "desc": "Volcanoes, hot springs, and tropical jungle. We recommend the Vitara 4×4 for mountain routes.",
+        "tag": "Recommended: Vitara 4×4"
+      },
+      {
+        "name": "Manuel Antonio",
+        "desc": "Paradise beaches and Costa Rica's most-visited national park. The Venue is perfect for this destination.",
+        "tag": "Recommended: Hyundai Venue"
+      },
+      {
+        "name": "Monteverde",
+        "desc": "Hanging bridges and cloud forest. For groups of up to 7, the Rush is our ideal choice.",
+        "tag": "Recommended: Toyota Rush"
+      },
+      {
+        "name": "Guanacaste - Tamarindo",
+        "desc": "North Pacific beaches, surfing, and spectacular sunsets. The perfect destination for beach lovers and adventurers.",
+        "tag": "Recommended: Suzuki Vitara"
+      },
+      {
+        "name": "Tortuguero",
+        "desc": "Freshwater canals, tropical jungle, and sea turtle nesting. A unique destination for nature lovers.",
+        "tag": "Recommended: Toyota Rush 7 pax"
+      },
+      {
+        "name": "Central Valley - San José",
+        "desc": "The capital and surroundings: museums, markets, Costa Rican cuisine, and the perfect base to explore the country.",
+        "tag": "Recommended: Suzuki Swift"
+      }
+    ],
+    "cta": "Book now"
+  },
+  "testimonials": {
+    "title": "What our clients say",
+    "subtitle": "Real Google reviews from those who explored Costa Rica with us",
+    "googleReviews": "Google Reviews",
+    "viewOnGoogle": "View on Google Maps",
+    "googleMapsUrl": "https://maps.app.goo.gl/82EummmkBDbrvn8r5",
+    "placeholder": [
+      {
+        "name": "Fernando Martinez",
+        "origin": "Google Reviews",
+        "text": "Excelente experiencia alquilando un coche con ellos este fin de semana. La atención de Diego impecable (nos ayudó en todo lo que necesitamos) y el coche en muy buenas condiciones!",
+        "rating": 5
+      },
+      {
+        "name": "A López",
+        "origin": "Google Reviews",
+        "text": "Queremos agradecer y recomendar ampliamente a Sloth Rent a Car. Manuel y Diego nos atendieron con muchísima cortesía. Los vehículos estaban en perfectas condiciones, muy limpios. Los precios fueron muy buenos y transparentes. Definitivamente volveríamos a rentar con ellos.",
+        "rating": 5
+      },
+      {
+        "name": "Xadani Uribe Jiménez",
+        "origin": "Google Reviews",
+        "text": "Gran experiencia para conocer todo Costa Rica, siempre en buena comunicación y el vehículo (Toyota Agya) estaba en excelentes condiciones, 100% volveré a alquilar con Sloth.",
+        "rating": 5
+      }
+    ]
+  },
+  "faq": {
+    "title": "Frequently asked questions",
+    "subtitle": "Everything you need to know before booking",
+    "items": [
+      {
+        "q": "What's included in the rental?",
+        "a": "All our vehicles include: CDW insurance (Collision Damage Waiver), personal accident insurance, third-party liability, theft protection, and 24/7 roadside assistance. Zero-deductible coverage is not included — available for an additional $15/day."
+      },
+      {
+        "q": "What is the deductible in case of an accident?",
+        "a": "The standard deductible is $800 USD in the event of an incident. To eliminate this deductible, we offer zero-deductible coverage for just $15 USD per day, available at the time of booking."
+      },
+      {
+        "q": "How does the security deposit work?",
+        "a": "The security deposit is $400 USD for economy vehicles (Agya, Swift) and $500 USD for SUVs. Paid by credit card or bank transfer. Refunded within 5–15 business days once the vehicle is returned and inspected with no damages, fines, or outstanding charges. Sloth Rent a Car may deduct from the deposit: damages not covered by insurance, lost or damaged keys/accessories/documents, missing fuel, traffic fines, pending tolls, extraordinary cleaning for excessive dirt, and charges for late return."
+      },
+      {
+        "q": "What is the cancellation policy?",
+        "a": "More than 2 weeks in advance: 100% refund. Less than 2 weeks: 75% refund. Less than 1 week: no refund. A 50% deposit is required to confirm the booking."
+      },
+      {
+        "q": "What payment methods are accepted?",
+        "a": "We accept bank transfer, SINPE Móvil, cash in colones or dollars, and credit card. The security deposit must be paid by credit card or bank transfer."
+      },
+      {
+        "q": "Do you offer airport delivery?",
+        "a": "Yes. We deliver and receive vehicles at Juan Santamaría International Airport (SJO) and at our Turrialba branch (Plaza Nuri, opposite the main IET entrance). Check availability and delivery rates via WhatsApp."
+      },
+      {
+        "q": "Are child seats available?",
+        "a": "Yes. We offer child seats for $10 USD per day. You can add one at the time of booking."
+      },
+      {
+        "q": "What are the age and documentation requirements?",
+        "a": "To rent a car, you'll need:",
+        "key": "requirements"
+      }
+    ],
+    "label": "Information"
+  },
+  "footer": {
+    "tagline": "Explore Costa Rica at your own pace",
+    "address": "Plaza Nuri, opposite the main IET entrance",
+    "city": "Turrialba, Cartago, Costa Rica",
+    "whatsapp": "+506 7189-6080",
+    "delivery": "Delivery at: Turrialba · SJO Airport",
+    "links": {
+      "fleet": "Fleet",
+      "howItWorks": "How it works",
+      "faq": "FAQ",
+      "contact": "Contact"
+    },
+    "social": "Follow us",
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "rights": "All rights reserved."
+  },
+  "modal": {
+    "title": "Book a vehicle",
+    "step1": "Booking details",
+    "step2": "Your details",
+    "stepOf": "Step {current} of {total}",
+    "name": "Full name",
+    "namePlaceholder": "e.g. Ana García",
+    "phone": "WhatsApp",
+    "countryCode": "Country code",
+    "phonePlaceholder": "7189-6080",
+    "email": "Email (optional)",
+    "emailPlaceholder": "you@email.com",
+    "vehicle": "Vehicle",
+    "selectVehicle": "Select a vehicle",
+    "pickupDate": "Pickup date",
+    "returnDate": "Return date",
+    "pickupLocation": "Pickup location",
+    "locationTurrialba": "Turrialba branch",
+    "locationAirport": "Juan Santamaría Airport (SJO)",
+    "locationOther": "Other (specify in notes)",
+    "extras": "Optional extras",
+    "extraZeroDeductible": "Zero-deductible coverage (+$15/day)",
+    "extraChildSeat": "Child seat (+$10/day)",
+    "notes": "Additional notes (optional)",
+    "notesPlaceholder": "Flight number, arrival time, special requests...",
+    "next": "Continue",
+    "back": "Back",
+    "send": "Send via WhatsApp",
+    "close": "Close",
+    "summary": "Estimated price summary",
+    "days": "{n} days",
+    "totalEstimated": "Estimated total",
+    "depositRequired": "Required deposit (50%)",
+    "disclaimer": "Estimated price. Final amount confirmed via WhatsApp and includes the refundable security deposit (${deposit} USD).",
+    "required": "Required field",
+    "minDays": "Return must be at least 1 day after pickup",
+    "noHiddenFees": "No hidden fees",
+    "airportPickup": "Airport pickup: Sloth picks me up at the airport and I drive off from Turrialba (+⁠{price})",
+    "flightNumber": "Flight number",
+    "flightNumberPlaceholder": "e.g. AA1234",
+    "flightArrival": "Flight arrival date and time",
+    "returnTransfer": "Return transfer: I drop off the car and Sloth takes me to the airport (+⁠{price})",
+    "returnFlightDeparture": "Your flight's departure date and time",
+    "returnFlightDepartureHint": "It can be a different day from when you return the car.",
+    "returnFlightBeforeReturn": "Your departure flight can't be before you return the car",
+    "transfers": "Airport transfers",
+    "locationTurrialbaArea": "Turrialba surroundings (delivery cost quoted separately)",
+    "deliveryPlace": "Where should we deliver the car?",
+    "deliveryPlacePlaceholder": "Place, hotel or address",
+    "tooSoon": "We need at least 7 hours' notice to get everything ready. If it's urgent, message us on WhatsApp.",
+    "tooSoonCta": "Message us on WhatsApp",
+    "lineAirportPickup": "+ Airport pickup",
+    "lineReturnTransfer": "+ Return transfer to the airport",
+    "lineDelivery": "+ Delivery to {place}",
+    "toQuote": "quoted separately",
+    "requirementsTitle": "Rental requirements",
+    "requirementsConfirm": "I confirm I meet the requirements",
+    "requirementsError": "Please confirm you meet the requirements to continue"
+  },
+  "vehicle": {
+    "back": "← Back to fleet",
+    "year": "Year",
+    "type": "Type",
+    "drive": "Drive",
+    "transmission": "Transmission",
+    "passengers": "Passengers",
+    "luggage": "Luggage",
+    "largeBags": "large suitcase",
+    "largeBagsPlural": "large suitcases",
+    "carryOns": "carry-on bag",
+    "carryOnsPlural": "carry-on bags",
+    "pricePerDay": "Price per day",
+    "deposit": "Security deposit",
+    "category": "Category",
+    "economy": "Economy",
+    "suv": "SUV",
+    "automatic": "Automatic",
+    "included": "What's included?",
+    "includedItems": [
+      "CDW Insurance (Collision Damage Waiver)",
+      "Personal accident insurance",
+      "Third-party liability",
+      "Theft protection",
+      "24/7 roadside assistance"
+    ],
+    "notIncluded": "Not included",
+    "deductible": "Zero-deductible coverage (standard deductible in case of incident: $800)",
+    "extrasAvailable": "Available extras",
+    "zeroDeductible": "Zero-deductible coverage",
+    "zeroDeductiblePrice": "$15/day",
+    "childSeat": "Child seat",
+    "childSeatPrice": "$10/day",
+    "idealFor": "Ideal for...",
+    "bookNow": "Book this vehicle",
+    "noHiddenFees": "No hidden fees",
+    "relatedTitle": "Other vehicles you might like",
+    "checkAvailability": "Check availability",
+    "availabilityLimited": "Limited availability — check via WhatsApp",
+    "zeroDeductibleDesc": "Removes the $800 deductible",
+    "childSeatDesc": "Certified child safety seat"
+  },
+  "about": {
+    "label": "About us",
+    "title": "Our story",
+    "subtitle": "Get to know who we are and why we do what we do",
+    "originTitle": "How did Sloth Rent a Car start?",
+    "originParagraphs": [
+      "We started with the goal of providing a more personal, transparent, and close-knit service — where every client feels supported from the moment of booking through vehicle return.",
+      "Today we continue to grow with the same mission: helping our clients explore Costa Rica with freedom, comfort, and confidence."
+    ],
+    "slothTitle": "Why the name Sloth?",
+    "slothParagraphs": [
+      "The sloth is one of Costa Rica's most beloved symbols. It represents the connection with nature, tranquility, and the unique way of savoring every moment that defines our country.",
+      "At Sloth Rent a Car we believe that traveling isn't about rushing from one place to another — it's about exploring at your own pace, discovering incredible landscapes, and creating unforgettable experiences.",
+      "Our name reflects that philosophy: drive freely, enjoy the journey, and live Costa Rica authentically.",
+      "Relax, take the keys, and explore Costa Rica your way."
+    ]
+  },
+  "notFound": {
+    "title": "Oops! This page doesn't exist",
+    "subtitle": "Looks like the sloth got lost in the jungle.",
+    "cta": "Back to home"
+  },
+  "infoTips": {
+    "label": "More info",
+    "deductible": "The standard deductible is $800 USD in case of an incident. To remove it, you can add zero-deductible coverage for $15 USD a day when you book.",
+    "flightDelay": "We track your flight. If a delay means we wait longer, there's a $10 USD charge for each hour of waiting.",
+    "notice": "We need at least 7 hours to get your ride ready.",
+    "turrialbaArea": "The delivery cost depends on the location. We'll confirm it with you on WhatsApp.",
+    "otherDestination": "The price depends on the distance. We'll confirm it with you on WhatsApp before the trip."
+  },
+  "airportSection": {
+    "label": "Airport transfers",
+    "title": "We pick you up at the airport",
+    "text": "Land stress-free. We'll be waiting for you at the airport and take you to your destination, at any hour, with clear pricing from the start.",
+    "points": [
+      "We'll be waiting at the airport, 24 hours a day",
+      "Clear pricing before you travel, from {price}",
+      "Renting a car? Pick it up ready to go in Turrialba"
+    ],
+    "cta": "See airport transfers"
+  },
+  "transport": {
+    "meta": {
+      "title": "Airport Transfers in Costa Rica | Sloth Rent a Car",
+      "description": "Skip the taxis and buses when you land. We'll be waiting at the airport and take you to your destination, any time of day. Book on WhatsApp."
+    },
+    "places": {
+      "Aeropuerto": "Airport",
+      "Turrialba": "Turrialba",
+      "Puerto Viejo": "Puerto Viejo"
+    },
+    "hero": {
+      "label": "Airport transfers",
+      "title": "Land and relax. We'll take it from here.",
+      "subtitle": "Forget about taxis, buses and haggling when you get off the plane. We'll be waiting at the airport and take you to your destination, any time of day.",
+      "cta": "Book your transfer",
+      "meta": "From {price} per trip · Up to {max} passengers · 24/7"
+    },
+    "how": {
+      "label": "Step by step",
+      "title": "How it works",
+      "subtitle": "From the plane to your destination, hassle-free",
+      "steps": [
+        {
+          "title": "Book with your flight details",
+          "desc": "Fill out the form with your flight and destination, at least 7 hours ahead."
+        },
+        {
+          "title": "We confirm on WhatsApp",
+          "desc": "We'll message you to confirm the price and your trip details."
+        },
+        {
+          "title": "We wait for you at the airport",
+          "desc": "We track your flight and meet you on the way out. No hunting for a taxi, no haggling."
+        },
+        {
+          "title": "We take you to your destination",
+          "desc": "Ride comfortably, straight to where you're going."
+        }
+      ]
+    },
+    "modes": {
+      "label": "Your choice",
+      "title": "Two ways to use the service",
+      "transportOnly": {
+        "title": "Transfer only",
+        "desc": "We pick you up at the airport and take you to your destination. We'll also take you back to the airport when you head home."
+      },
+      "withRental": {
+        "title": "Transfer + car rental",
+        "desc": "We pick you up at the airport, bring you to Turrialba and you drive off in your car from there. When you're done, return the car and we'll take you back to the airport ({price} per transfer).",
+        "cta": "See the fleet"
+      },
+      "bookCta": "Book your transfer"
+    },
+    "routes": {
+      "label": "Routes & prices",
+      "title": "Where are you headed?",
+      "subtitle": "Prices are per trip, not per person.",
+      "perTrip": "per trip",
+      "oneWay": "One way",
+      "book": "Book this route",
+      "otherTitle": "Going somewhere else?",
+      "otherDesc": "Tell us where you're going and we'll send you a quote.",
+      "otherPrice": "Quote on request",
+      "otherCta": "Get a quote",
+      "otherOption": "Other destination (quote on request)"
+    },
+    "details": {
+      "label": "Good to know",
+      "title": "Service details",
+      "items": {
+        "perTrip": "Price per trip, not per person",
+        "maxPassengers": "Up to {n} passengers",
+        "luggage": "Luggage: up to {large} large and {medium} medium suitcases",
+        "sameRate": "Same price 24 hours a day",
+        "delay": "If your flight is delayed: ${fee} for each hour of waiting",
+        "notice": "Book at least {hours} hours in advance"
+      }
+    },
+    "faq": {
+      "label": "Information",
+      "title": "Frequently asked questions",
+      "subtitle": "What people ask us most about transfers",
+      "items": [
+        {
+          "q": "Is the price per person?",
+          "a": "No, it's per trip, for up to 4 passengers."
+        },
+        {
+          "q": "Do you charge more at night or early morning?",
+          "a": "No, the price is the same 24 hours a day."
+        },
+        {
+          "q": "What if my flight is delayed?",
+          "a": "We track your flight details. If a delay means we wait longer, there's a $10 charge for each hour of waiting."
+        },
+        {
+          "q": "How much luggage can I bring?",
+          "a": "Up to 2 large and 2 medium suitcases."
+        },
+        {
+          "q": "How far in advance should I book?",
+          "a": "At least 7 hours ahead, so we can have everything ready."
+        },
+        {
+          "q": "Do you go to other destinations?",
+          "a": "Yes. Choose \"Other destination\" in the form and we'll send you a quote on WhatsApp."
+        },
+        {
+          "q": "Can I combine it with a car rental?",
+          "a": "Yes. We bring you to Turrialba and you drive off in your car. Just check the option when you book the vehicle."
+        }
+      ]
+    },
+    "form": {
+      "label": "Booking",
+      "title": "Book your transfer",
+      "subtitle": "Fill in your details and we'll confirm on WhatsApp.",
+      "name": "Full name",
+      "namePlaceholder": "e.g. Ana García",
+      "phone": "WhatsApp",
+      "countryCode": "Country code",
+      "phonePlaceholder": "7189-6080",
+      "route": "Route",
+      "selectRoute": "Select a route",
+      "from": "Pickup location",
+      "fromPlaceholder": "e.g. hotel, town or address",
+      "to": "Destination",
+      "toPlaceholder": "e.g. hotel, town or address",
+      "dateFromAirport": "Flight arrival date and time",
+      "dateToAirport": "Pickup date and time",
+      "dateOther": "Trip date and time",
+      "flight": "Flight number",
+      "flightOptional": "Flight number (optional)",
+      "flightPlaceholder": "e.g. AA1234",
+      "passengers": "Passengers",
+      "largeBags": "Large suitcases",
+      "mediumBags": "Medium suitcases",
+      "max": "max. {n}",
+      "notes": "Notes (optional)",
+      "notesPlaceholder": "e.g. traveling with a baby, exact address...",
+      "required": "Required field",
+      "tooSoon": "We need at least 7 hours' notice to get everything ready. If it's urgent, message us on WhatsApp.",
+      "tooSoonCta": "Message us on WhatsApp",
+      "submit": "Send via WhatsApp",
+      "summaryTitle": "Price summary",
+      "perTrip": "{route} · per trip",
+      "total": "Total",
+      "quote": "Price: quoted on WhatsApp",
+      "note": "*If your flight is delayed, there's a $10 charge for each hour of waiting. The final price is confirmed on WhatsApp."
+    },
+    "closing": {
+      "title": "Your trip starts relaxed the moment you land.",
+      "text": "Book in a couple of minutes and we'll confirm on WhatsApp.",
+      "cta": "Book your transfer"
+    }
+  }
+}
