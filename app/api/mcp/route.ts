@@ -3,9 +3,10 @@
 // Add custom connector, URL https://<site>/api/mcp, sign-in "API key" sent in
 // the Authorization header as "Bearer <MCP_SECRET>".
 // Stateless Streamable HTTP: every request is a JSON-RPC POST answered with JSON.
-// Read-only: no tool changes data.
+// Tools: availability, listing and stats (read-only), plus crear_reserva and
+// cancelar_reserva so owners can book trusted customers from Claude.
 import { timingSafeEqual } from 'crypto';
-import { listReservations } from '@/lib/panel/store';
+import { listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/fleet';
 import { addDays, overlapDays, rentalDays, todayCR } from '@/lib/panel/dates';
@@ -33,10 +34,28 @@ const vName = (slug: string) => fleet.find((v) => v.slug === slug)?.name ?? slug
 const crc = (n: number) => `₡${Math.round(n).toLocaleString('es-CR')}`;
 const who = (r: Reservation) => (r.kind === 'bloqueo' ? `bloqueo${r.notes ? ` (${r.notes})` : ''}` : `${r.customer || 'sin nombre'} [${r.status}]`);
 
+const code = (r: Reservation) => r.id.slice(0, 8);
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
 function resolveVehicle(q?: string) {
   if (!q) return undefined;
-  const t = q.toLowerCase();
-  return fleet.find((v) => v.slug === t || v.name.toLowerCase().includes(t) || t.includes(v.name.toLowerCase().split(' ').pop()!));
+  const t = q.toLowerCase().trim();
+  const exact = fleet.find((v) => v.slug === t || v.name.toLowerCase().includes(t) || t.includes(v.name.toLowerCase().split(' ').slice(1).join(' ')));
+  if (exact) return exact;
+  // tolerate typos like "Agia" or "Vitarra"
+  const scored = fleet
+    .map((v) => ({ v, d: Math.min(...t.split(/\s+/).map((w) => editDistance(w, v.name.toLowerCase().split(' ').slice(1).join(' ')))) }))
+    .sort((a, b) => a.d - b.d);
+  return scored[0] && scored[0].d <= 2 && (!scored[1] || scored[1].d > scored[0].d) ? scored[0].v : undefined;
 }
 
 function checkDate(v: unknown, field: string): string {
@@ -93,6 +112,45 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'crear_reserva',
+    title: 'Crear reserva',
+    description:
+      'Crea una reserva (o un bloqueo de fechas) directamente en el calendario del panel. Úsalo cuando un dueño pida reservar un vehículo para alguien de confianza. No envía correos ni pide documentos. Antes de crear, revisa que el vehículo esté libre; si choca con otra reserva no se crea, salvo que el dueño confirme con forzar=true. Si falta el nombre del cliente, pregúntalo. Al terminar, confirma al dueño el resumen con el código.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        vehiculo: { type: 'string', description: 'Agya, Swift, Venue, Vitara, Rush o Santa Fe' },
+        desde: { type: 'string', description: 'Día de retiro, YYYY-MM-DD' },
+        hasta: { type: 'string', description: 'Día de devolución, YYYY-MM-DD' },
+        cliente: { type: 'string', description: 'Nombre del cliente (obligatorio para reservas)' },
+        telefono: { type: 'string', description: 'Opcional: teléfono o WhatsApp' },
+        correo: { type: 'string', description: 'Opcional: correo del cliente' },
+        lugar: { type: 'string', description: 'Opcional: lugar de entrega (por defecto Turrialba)' },
+        hora_retiro: { type: 'string', description: 'Opcional: HH:MM' },
+        hora_devolucion: { type: 'string', description: 'Opcional: HH:MM' },
+        total: { type: 'number', description: 'Opcional: total en colones. Si no lo dicen, se calcula con la tarifa por día × días.' },
+        adelanto: { type: 'number', description: 'Opcional: adelanto recibido en colones (por defecto 0)' },
+        estado: { type: 'string', enum: ['confirmada', 'pendiente'], description: 'Por defecto confirmada' },
+        tipo: { type: 'string', enum: ['reserva', 'bloqueo'], description: 'bloqueo = taller, uso propio o no disponible. Por defecto reserva.' },
+        notas: { type: 'string', description: 'Opcional' },
+        forzar: { type: 'boolean', description: 'true solo si el dueño confirmó crearla aunque choque con otra reserva' },
+      },
+      required: ['vehiculo', 'desde', 'hasta'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'cancelar_reserva',
+    title: 'Cancelar reserva',
+    description: 'Marca una reserva como cancelada (libera las fechas; no la borra). Usa el código que muestra listar_reservas o crear_reserva. Confirma con el dueño antes de cancelar.',
+    inputSchema: {
+      type: 'object',
+      properties: { codigo: { type: 'string', description: 'Código de la reserva (los primeros 8 caracteres bastan)' } },
+      required: ['codigo'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
+  {
     name: 'hoy',
     title: 'Resumen de hoy',
     description: 'Fecha de hoy en Costa Rica, vehículos disponibles y ocupados hoy, y entregas y devoluciones de los próximos 7 días.',
@@ -139,8 +197,8 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     return `Reservas entre ${from} y ${to} (${rows.length}):\n` + rows
       .map((r) =>
         r.kind === 'bloqueo'
-          ? `• ${r.start}→${r.end} · ${vName(r.vehicle)} · BLOQUEO${r.notes ? ` (${r.notes})` : ''}`
-          : `• ${r.start}→${r.end} (${rentalDays(r.start, r.end)} d) · ${vName(r.vehicle)} · ${r.customer || 'sin nombre'}${r.phone ? ` ${r.phone}` : ''} · ${r.status}${r.place ? ` · entrega: ${r.place}` : ''}${r.total ? ` · total ${crc(r.total)}, adelanto ${crc(r.advance || 0)}` : ''}${r.notes ? ` · notas: ${r.notes}` : ''}`,
+          ? `• [${code(r)}] ${r.start}→${r.end} · ${vName(r.vehicle)} · BLOQUEO${r.notes ? ` (${r.notes})` : ''}`
+          : `• [${code(r)}] ${r.start}→${r.end} (${rentalDays(r.start, r.end)} d) · ${vName(r.vehicle)} · ${r.customer || 'sin nombre'}${r.phone ? ` ${r.phone}` : ''} · ${r.status}${r.place ? ` · entrega: ${r.place}` : ''}${r.total ? ` · total ${crc(r.total)}, adelanto ${crc(r.advance || 0)}` : ''}${r.notes ? ` · notas: ${r.notes}` : ''}`,
       )
       .join('\n');
   }
@@ -160,6 +218,69 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
       return `• ${v.name}: ${st.length} alquileres, ${d} días (${Math.round((d / totalDays) * 100)}%), ${crc(st.reduce((s, r) => s + (r.total || 0), 0))}`;
     });
     return `Resumen del ${from} al ${to}:\nAlquileres: ${started.length} (${started.filter((r) => r.status === 'confirmada').length} confirmados)\nDías alquilados: ${days} de ${fleet.length * totalDays} (${Math.round((days / (fleet.length * totalDays)) * 100)}% de ocupación)\nIngresos: ${crc(income)}\n${per.join('\n')}`;
+  }
+
+  if (name === 'crear_reserva') {
+    const v = resolveVehicle(String(args.vehiculo ?? ''));
+    if (!v) throw new Error(`No conozco el vehículo "${args.vehiculo}". Flota: ${fleet.map((f) => f.name).join(', ')}`);
+    const from = checkDate(args.desde, 'desde');
+    const to = checkDate(args.hasta, 'hasta');
+    if (to < from) throw new Error('La devolución ("hasta") es antes del retiro ("desde").');
+    if (to < today) throw new Error('Esas fechas ya pasaron.');
+    const kind = args.tipo === 'bloqueo' ? 'bloqueo' : 'reserva';
+    const customer = String(args.cliente ?? '').trim().slice(0, 200);
+    if (kind === 'reserva' && !customer) throw new Error('Falta el nombre del cliente. Pregúntaselo al dueño.');
+    const hits = all.filter((r) => r.vehicle === v.slug && overlaps(r, from, to));
+    if (hits.length && args.forzar !== true) {
+      return `NO SE CREÓ: el ${v.name} ya está ocupado en esas fechas — ${hits.map((r) => `${who(r)} ${r.start}→${r.end}`).join('; ')}. Pregunta al dueño si quiere otro vehículo, otras fechas, o crearla igual (forzar=true).`;
+    }
+    const days = rentalDays(from, to);
+    const total = kind === 'reserva' ? Math.max(0, Number(args.total ?? v.pricePerDayCRC * days) || 0) : 0;
+    const advance = kind === 'reserva' ? Math.max(0, Number(args.adelanto ?? 0) || 0) : 0;
+    const hours = [
+      TIME.test(String(args.hora_retiro ?? '')) ? `Hora de retiro: ${args.hora_retiro}` : '',
+      TIME.test(String(args.hora_devolucion ?? '')) ? `Hora de devolución: ${args.hora_devolucion}` : '',
+    ].filter(Boolean);
+    const now = new Date().toISOString();
+    const r: Reservation = {
+      id: crypto.randomUUID(),
+      vehicle: v.slug,
+      kind,
+      status: kind === 'bloqueo' ? 'confirmada' : args.estado === 'pendiente' ? 'pendiente' : 'confirmada',
+      start: from,
+      end: to,
+      customer: kind === 'reserva' ? customer : '',
+      phone: String(args.telefono ?? '').slice(0, 50),
+      email: String(args.correo ?? '').trim().slice(0, 200),
+      place: String(args.lugar ?? '').slice(0, 200),
+      total,
+      advance,
+      guarantee: '',
+      notes: [String(args.notas ?? '').trim(), ...hours, 'Creada desde Claude'].filter(Boolean).join(' · ').slice(0, 2000),
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (args.hora_retiro && TIME.test(String(args.hora_retiro))) (r as Reservation & { pickupTime?: string }).pickupTime = String(args.hora_retiro);
+    if (args.hora_devolucion && TIME.test(String(args.hora_devolucion))) (r as Reservation & { returnTime?: string }).returnTime = String(args.hora_devolucion);
+    await saveReservation(r);
+    return kind === 'bloqueo'
+      ? `✅ Bloqueo creado [${code(r)}]: ${v.name} del ${from} al ${to}.`
+      : `✅ Reserva creada [${code(r)}] y ${r.status}: ${v.name} para ${customer}, retiro ${from}, devolución ${to} (${days} ${days === 1 ? 'día' : 'días'}). Total ${crc(total)}${advance ? `, adelanto ${crc(advance)}` : ''}.${r.place ? ` Entrega: ${r.place}.` : ''} Ya aparece en el calendario del panel.${hits.length ? ' ⚠️ Se creó aunque choca con otra reserva.' : ''}`;
+  }
+
+  if (name === 'cancelar_reserva') {
+    const c = String(args.codigo ?? '').trim().replace(/[[\]]/g, '').toLowerCase();
+    if (c.length < 6) throw new Error('El código debe tener al menos 6 caracteres.');
+    const matches = all.filter((r) => r.id.toLowerCase().startsWith(c));
+    if (!matches.length) return `No encontré ninguna reserva con el código ${c}.`;
+    if (matches.length > 1) return `Hay varias reservas con ese código; usa más caracteres.`;
+    const r = matches[0];
+    if (r.status === 'cancelada') return `La reserva [${code(r)}] ya estaba cancelada.`;
+    r.status = 'cancelada';
+    r.updatedAt = new Date().toISOString();
+    r.notes = [r.notes, 'Cancelada desde Claude'].filter(Boolean).join(' · ');
+    await saveReservation(r);
+    return `✅ Reserva [${code(r)}] cancelada: ${vName(r.vehicle)} · ${r.customer || 'bloqueo'} · ${r.start}→${r.end}. Las fechas quedaron libres.`;
   }
 
   if (name === 'hoy') {
@@ -197,7 +318,7 @@ async function handle(msg: RpcRequest) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
         instructions:
-          'Datos en vivo de Sloth Rent a Car (alquiler de autos en Turrialba, Costa Rica). Usa estas herramientas para responder sobre disponibilidad, reservas, entregas e ingresos. Responde en español, corto y claro, empezando con "Sí" o "No" cuando pregunten por disponibilidad.',
+          'Datos en vivo de Sloth Rent a Car (alquiler de autos en Turrialba, Costa Rica). Usa estas herramientas para responder sobre disponibilidad, reservas, entregas e ingresos, y para crear o cancelar reservas cuando un dueño lo pida. Responde en español, corto y claro, empezando con "Sí" o "No" cuando pregunten por disponibilidad. Antes de crear una reserva, confirma vehículo, fechas y nombre del cliente si hay alguna duda.',
       });
     }
     case 'ping':
