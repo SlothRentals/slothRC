@@ -58,7 +58,7 @@ export function demoSummary(vehicleSlug?: string | null) {
   const now = new Date().toISOString();
   const r: Reservation = {
     id: 'muestra', vehicle: v.slug, kind: 'reserva', status: 'confirmada', start, end: addDays(start, 4),
-    pickupTime: '09:00', returnTime: '15:00', customer: 'Laura Méndez', phone: '', email: '',
+    pickupTime: '09:00', returnTime: '15:00', customer: '', phone: '', email: '',
     place: 'Turrialba, Plaza Nuri', total: 0, advance: 0, guarantee: '', notes: '', createdAt: now, updatedAt: now,
   };
   return { ...publicSummary(r), uploads: true };
