@@ -57,13 +57,19 @@ Variables de entorno (Vercel → Settings → Environment Variables):
 | `PANEL_PASSWORD` | Contraseña del panel (obligatoria; sin ella el panel queda bloqueado) |
 | `PANEL_USER` | Usuario (opcional, por defecto `admin`) |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Base de datos Upstash Redis donde se guardan las reservas (Vercel → Storage → Upstash Redis las crea solas). También acepta `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`. En desarrollo local, sin estas variables, se guarda en `.data/panel.json`. |
+| `RESEND_API_KEY` | Clave de [Resend](https://resend.com) para enviar correos (confirmación de reserva y cotizaciones). |
+| `EMAIL_FROM` | Remitente, p. ej. `Sloth Rent a Car <reservas@slothrentacar.com>` (el dominio debe estar verificado en Resend). |
+| `EMAIL_REPLY_TO` | Opcional: correo donde llegan las respuestas de los clientes. |
+| `ANTHROPIC_API_KEY` | Clave de la API de Claude para el Asistente IA. |
 
 Secciones:
 
 - **Resumen de hoy**: vehículos disponibles y ocupados hoy, entregas y devoluciones de los próximos 7 días.
 - **Calendario**: mes completo, una fila por vehículo; verde = confirmada, amarillo = pendiente, gris = bloqueado (taller / uso propio). Clic en un día libre para reservar, clic en una reserva para editarla.
-- **Disponibilidad**: elegir un rango de fechas y ver qué vehículos están libres u ocupados.
-- **Reservas**: lista con búsqueda (cliente, teléfono, vehículo), fechas, entrega, total, adelanto y estado.
+- **Por vehículo**: calendario mensual de un vehículo (cómodo en el celular) y búsqueda por rango de fechas de qué vehículos están libres.
+- **Reservas**: lista con búsqueda (cliente, teléfono, vehículo), fechas, entrega, total, adelanto y estado. Al guardar una reserva con correo del huésped se le puede enviar la confirmación (ES/EN) automáticamente.
+- **Cotizar**: arma la cotización (vehículo, fechas, deducible cero, entrega, descuento), descarga el PDF con marca, lo envía por correo o resume por WhatsApp, y la convierte en reserva.
+- **Asistente IA**: chat para preguntar disponibilidad, entregas o ingresos en lenguaje normal; responde con los datos reales de las reservas.
 - **Estadísticas**: por semana, mes o año: cantidad de alquileres, días alquilados, ocupación, ingresos y detalle por vehículo; en vista anual, ingresos por mes.
 
 ---

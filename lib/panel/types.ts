@@ -10,6 +10,7 @@ export interface Reservation {
   end: string; // YYYY-MM-DD (return)
   customer: string;
   phone: string;
+  email: string;
   place: string;
   total: number; // CRC
   advance: number; // CRC
