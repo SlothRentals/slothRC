@@ -27,6 +27,7 @@ const T = {
   es: {
     hello: (n: string) => (n ? `¡Hola, ${n}!` : '¡Hola!'),
     welcome: 'Su aventura en Costa Rica está por empezar. Complete su registro en línea y el día del retiro solo firma y se va. 🍃',
+    tagline: '¡El camino te espera!',
     youNeed: 'Tenga a mano',
     needDoc: 'Su cédula o pasaporte',
     needLicense: 'Su licencia de conducir',
@@ -113,6 +114,7 @@ const T = {
   en: {
     hello: (n: string) => (n ? `Hi ${n}!` : 'Hi there!'),
     welcome: 'Your Costa Rica adventure is about to begin. Complete your registration online and on pickup day you just sign and go. 🍃',
+    tagline: 'The road awaits you!',
     youNeed: 'Have ready',
     needDoc: 'Your passport or ID',
     needLicense: 'Your driver’s license',
@@ -243,6 +245,23 @@ async function prepareFile(file: File): Promise<File> {
 /* Small UI pieces                                                     */
 /* ------------------------------------------------------------------ */
 
+function LeafPattern() {
+  // Faint monstera-style line pattern, like the Instagram backgrounds.
+  return (
+    <svg className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.09]" aria-hidden="true">
+      <defs>
+        <pattern id="slothleaves" width="160" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
+          <g fill="none" stroke="#d9ffb0" strokeWidth="5" strokeLinecap="round">
+            <path d="M20 140C30 80 70 40 140 20" />
+            <path d="M48 104c-6-18-4-34 6-48M70 82c-2-20 4-36 16-48M94 62c2-16 10-28 22-36M44 110c18 2 34-2 48-12M66 88c20 0 36-6 48-18" />
+          </g>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#slothleaves)" />
+    </svg>
+  );
+}
+
 function Leaf({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 120 120" className={className} aria-hidden="true">
@@ -258,10 +277,10 @@ function Field({
   placeholder?: string; autoComplete?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
 }) {
   return (
-    <label className={`block rounded-2xl border bg-white px-4 pb-2.5 pt-2 transition focus-within:border-[#D4A017] focus-within:ring-4 focus-within:ring-[#D4A017]/15 ${invalid ? 'border-rose-400' : 'border-[#e6e0d3]'}`}>
+    <label className={`block rounded-2xl border bg-white px-4 pb-2.5 pt-2 transition focus-within:border-[#8CC63F] focus-within:ring-4 focus-within:ring-[#8CC63F]/15 ${invalid ? 'border-rose-400' : 'border-[#e6e0d3]'}`}>
       <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#52796f]">
         {label}
-        {required && <span className="text-[#D4A017]"> *</span>}
+        {required && <span className="text-[#8CC63F]"> *</span>}
       </span>
       <input
         type={type}
@@ -296,7 +315,7 @@ function UploadCard({
   return (
     <label
       className={`relative flex cursor-pointer items-center gap-4 overflow-hidden rounded-3xl border p-3 pr-4 transition active:scale-[0.99] ${
-        done ? 'border-emerald-300 bg-emerald-50/70' : state === 'error' ? 'border-rose-300 bg-rose-50/60' : 'border-[#e6e0d3] bg-white hover:border-[#D4A017]'
+        done ? 'border-emerald-300 bg-emerald-50/70' : state === 'error' ? 'border-rose-300 bg-rose-50/60' : 'border-[#e6e0d3] bg-white hover:border-[#8CC63F]'
       }`}
     >
       <input type="file" accept="image/*,application/pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); e.target.value = ''; }} />
@@ -305,7 +324,7 @@ function UploadCard({
         {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : <span className="text-3xl">{done ? '📄' : '📷'}</span>}
         {state === 'uploading' && (
           <div className="absolute inset-0 flex items-center justify-center bg-white/70">
-            <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-[#D4A017] border-t-transparent" />
+            <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-[#8CC63F] border-t-transparent" />
           </div>
         )}
         {done && state !== 'uploading' && (
@@ -467,10 +486,13 @@ export default function GuestForm({ token }: { token: string }) {
 
   const bookingCard = data && (
     <div className="overflow-hidden rounded-[28px] bg-white shadow-[0_20px_50px_-20px_rgba(15,42,31,0.35)]">
-      <div className="relative h-48 bg-gradient-to-br from-[#f6f1e6] to-[#ebe3d1]">
+      <div className="relative h-52 overflow-hidden bg-[#2d5a27]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/images/registro/bosque.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover" />
+        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/25 to-transparent" />
         {data.vehicle.image && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={data.vehicle.image} alt={data.vehicle.name} className="absolute inset-0 h-full w-full object-contain p-3" />
+          <img src={data.vehicle.image} alt={data.vehicle.name} className="absolute inset-x-0 bottom-1 mx-auto h-[85%] w-full object-contain object-bottom px-4 drop-shadow-[0_14px_14px_rgba(0,0,0,.35)]" />
         )}
         <span className="absolute left-4 top-4 rounded-full bg-[#0f2a1f]/90 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-[#F5E6C8]">{t.yourBooking}</span>
       </div>
@@ -489,7 +511,7 @@ export default function GuestForm({ token }: { token: string }) {
             [t.ret, data.end, data.returnTime],
           ] as const).map(([label, d, time], i) => (
             <div key={label} className="contents">
-              {i === 1 && <span className="text-lg text-[#D4A017]">→</span>}
+              {i === 1 && <span className="text-lg text-[#8CC63F]">→</span>}
               <div className="flex-1 rounded-2xl bg-[#FAFAF7] px-3 py-2.5">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-[#52796f]">{label}</p>
                 <p className="text-[15px] font-bold text-[#1B4332]">{fmtDate(d, lang)}</p>
@@ -505,18 +527,26 @@ export default function GuestForm({ token }: { token: string }) {
 
   return (
     <div className="min-h-screen bg-[#FAFAF7]">
-      <style>{`@keyframes slothpop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}@keyframes slothin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}`}</style>
+      <style>{`@keyframes slothpop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}@keyframes slothin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}@keyframes slothswing{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2.5deg)}}.grunge{text-shadow:0 2px 0 rgba(0,0,0,.12);-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.9'/%3E%3C/filter%3E%3Crect width='120' height='60' filter='url(%23n)'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.9'/%3E%3C/filter%3E%3Crect width='120' height='60' filter='url(%23n)'/%3E%3C/svg%3E")}@media (prefers-reduced-motion:reduce){*{animation:none!important}}`}</style>
 
       {/* Header */}
-      <header className={`relative overflow-hidden bg-[#0f2a1f] text-white ${hero ? 'pb-28' : 'pb-5'}`}>
-        <Leaf className="pointer-events-none absolute -right-10 -top-6 h-48 w-48 text-[#1B4332] opacity-70" />
-        <Leaf className="pointer-events-none absolute -bottom-16 -left-12 h-44 w-44 rotate-180 text-[#D4A017] opacity-[0.08]" />
-        <div className="relative mx-auto flex max-w-xl items-center justify-between px-5 pt-5">
+      <header className={`relative overflow-hidden bg-[radial-gradient(120%_90%_at_80%_0%,#2f9a2a_0%,#16702a_45%,#0b3d1f_100%)] text-white ${hero ? 'pb-28' : 'pb-5'}`}>
+        <LeafPattern />
+        <Leaf className="pointer-events-none absolute -bottom-16 -left-12 h-44 w-44 rotate-180 text-[#8CC63F] opacity-[0.12]" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/registro/perezoso.png"
+          alt=""
+          aria-hidden="true"
+          className={`pointer-events-none absolute right-[-18px] top-0 w-auto drop-shadow-[0_12px_20px_rgba(0,0,0,.35)] transition-all duration-500 ${hero ? 'h-[210px] sm:h-[240px]' : 'h-[92px] opacity-90'}`}
+          style={{ animation: 'slothswing 6s ease-in-out infinite', transformOrigin: '70% 0%' }}
+        />
+        <div className={`relative mx-auto flex max-w-xl items-center justify-between pl-5 pt-5 ${hero ? 'pr-5' : 'pr-24'}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/LOGOSLOTH.png" alt="Sloth Rent a Car" className="h-9 w-auto" />
           <div className="flex rounded-full bg-white/10 p-1 text-xs font-bold backdrop-blur">
             {(['es', 'en'] as const).map((l) => (
-              <button key={l} type="button" onClick={() => setLang(l)} className={`rounded-full px-3 py-1.5 transition ${lang === l ? 'bg-[#D4A017] text-[#0f2a1f]' : 'text-white/80'}`}>
+              <button key={l} type="button" onClick={() => setLang(l)} className={`rounded-full px-3 py-1.5 transition ${lang === l ? 'bg-[#8CC63F] text-[#0f2a1f]' : 'text-white/80'}`}>
                 {l.toUpperCase()}
               </button>
             ))}
@@ -525,14 +555,14 @@ export default function GuestForm({ token }: { token: string }) {
 
         {data && !done && step > 0 && (
           <div className="relative mx-auto mt-5 max-w-xl px-5">
-            <div className="mb-2 flex items-center justify-between text-xs font-semibold text-white/70">
+            <div className="mb-2 flex items-center justify-between pr-16 text-xs font-semibold text-white/80">
               <span>{t.stepOf(stepIndex + 1, steps.length)}</span>
               <span>{data.vehicle.name} · {fmtDate(data.start, lang)}</span>
             </div>
             <div className="flex gap-1.5">
               {steps.map((s, i) => (
-                <div key={s} className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
-                  <div className="h-full rounded-full bg-[#D4A017] transition-all duration-500" style={{ width: i <= stepIndex ? '100%' : '0%' }} />
+                <div key={s} className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/20">
+                  <div className="h-full rounded-full bg-[#8CC63F] transition-all duration-500" style={{ width: i <= stepIndex ? '100%' : '0%' }} />
                 </div>
               ))}
             </div>
@@ -543,14 +573,20 @@ export default function GuestForm({ token }: { token: string }) {
           <div className="relative mx-auto mt-9 max-w-xl px-5">
             {done ? (
               <>
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#D4A017] text-3xl font-bold text-[#0f2a1f] shadow-[0_0_0_8px_rgba(212,160,23,0.2)]" style={{ animation: 'slothpop .55s ease-out' }}>✓</div>
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#8CC63F] text-3xl font-bold text-[#0f2a1f] shadow-[0_0_0_8px_rgba(140,198,63,0.25)]" style={{ animation: 'slothpop .55s ease-out' }}>✓</div>
                 <h1 className="font-heading text-[34px] font-bold leading-tight">{t.doneTitle}</h1>
+                <p className="mt-1 font-[family-name:var(--font-script)] text-[26px] leading-none text-[#b6f05a]">{t.tagline}</p>
                 <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/80">{t.doneText(first)}</p>
               </>
             ) : (
               <>
-                <h1 className="font-heading text-[34px] font-bold leading-tight">{t.hello(first)} 🦥</h1>
-                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/80">{t.welcome}</p>
+                <div className="relative -ml-5 mr-24 sm:mr-36">
+                  <div className="rounded-r-[26px] bg-gradient-to-r from-[#9be22f] via-[#8CC63F] to-[#6fb52c] py-3 pl-5 pr-4 shadow-[0_14px_30px_-12px_rgba(0,0,0,.5)]">
+                    <h1 className="grunge font-heading text-[30px] font-extrabold uppercase leading-[1.05] tracking-tight text-white sm:text-[38px]">{t.hello(first)}</h1>
+                  </div>
+                </div>
+                <p className="mt-3 font-[family-name:var(--font-script)] text-[26px] leading-none text-[#b6f05a] [text-shadow:0_2px_8px_rgba(0,0,0,.35)]">{t.tagline}</p>
+                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/85">{t.welcome}</p>
               </>
             )}
           </div>
@@ -560,7 +596,7 @@ export default function GuestForm({ token }: { token: string }) {
       <main key={done ? 'done' : step} className={`relative mx-auto max-w-xl px-4 pb-36 ${hero ? '-mt-20' : 'pt-6'}`} style={{ animation: 'slothin .35s ease-out' }}>
         {!data && !notFound && (
           <div className="flex flex-col items-center gap-3 rounded-[28px] bg-white p-10 text-center text-[#52796f] shadow-xl">
-            <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-[#D4A017] border-t-transparent" />
+            <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-[#8CC63F] border-t-transparent" />
             {t.loading}
           </div>
         )}
@@ -695,7 +731,7 @@ export default function GuestForm({ token }: { token: string }) {
                 <textarea rows={2} placeholder={t.commentsPh} value={f.comments ?? ''} onChange={(e) => set('comments')(e.target.value)} className="mt-1 w-full resize-none bg-transparent text-base outline-none placeholder:text-[#a3ada7]" />
               </label>
               <label className={`flex items-start gap-3 rounded-3xl border bg-white p-4 ${tried && !accept ? 'border-rose-300' : 'border-[#ece6d9]'}`}>
-                <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} className="mt-0.5 h-6 w-6 shrink-0 accent-[#D4A017]" />
+                <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} className="mt-0.5 h-6 w-6 shrink-0 accent-[#8CC63F]" />
                 <span className="text-sm leading-relaxed text-[#1f2a24]">{t.accept}</span>
               </label>
               <div className={`rounded-3xl border bg-white p-4 ${tried && !String(f.signature ?? '').trim() ? 'border-rose-300' : 'border-[#ece6d9]'}`}>
@@ -704,7 +740,7 @@ export default function GuestForm({ token }: { token: string }) {
                   value={f.signature ?? ''}
                   onChange={(e) => set('signature')(e.target.value)}
                   placeholder={t.signaturePh}
-                  className="mt-1 w-full border-b-2 border-dashed border-[#d9d1bf] bg-transparent pb-2 pt-3 font-serif text-3xl italic text-[#0f2a1f] outline-none placeholder:font-sans placeholder:text-base placeholder:not-italic placeholder:text-[#a3ada7] focus:border-[#D4A017]"
+                  className="mt-1 w-full border-b-2 border-dashed border-[#d9d1bf] bg-transparent pb-2 pt-3 font-serif text-3xl italic text-[#0f2a1f] outline-none placeholder:font-sans placeholder:text-base placeholder:not-italic placeholder:text-[#a3ada7] focus:border-[#8CC63F]"
                 />
                 <p className="mt-2 text-xs text-[#a3ada7]">{new Date().toLocaleDateString(lang === 'es' ? 'es-CR' : 'en-US', { dateStyle: 'long' })}</p>
               </div>
@@ -735,7 +771,7 @@ export default function GuestForm({ token }: { token: string }) {
                 type="button"
                 disabled={busy || uploading}
                 onClick={step === 0 ? () => go(steps[0]) : step === 4 ? submit : next}
-                className="flex-1 rounded-full bg-[#D4A017] py-4 text-base font-bold text-[#0f2a1f] shadow-[0_10px_25px_-8px_rgba(212,160,23,.55)] transition active:scale-[0.99] disabled:opacity-60"
+                className="flex-1 rounded-full bg-[#8CC63F] py-4 text-base font-bold text-[#0f2a1f] shadow-[0_10px_25px_-8px_rgba(140,198,63,.55)] transition active:scale-[0.99] disabled:opacity-60"
               >
                 {step === 0 ? `${t.start} →` : step === 4 ? (busy ? t.sending : `${t.submit} ✓`) : `${t.continue} →`}
               </button>
