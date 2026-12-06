@@ -486,13 +486,14 @@ export default function GuestForm({ token }: { token: string }) {
 
   const bookingCard = data && (
     <div className="overflow-hidden rounded-[28px] bg-white shadow-[0_20px_50px_-20px_rgba(15,42,31,0.35)]">
-      <div className="relative h-52 overflow-hidden bg-[#2d5a27]">
+      <div className="relative h-56 overflow-hidden bg-white">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/images/registro/bosque.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover" />
-        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/25 to-transparent" />
+        <img src="/images/registro/bosque.jpg" alt="" aria-hidden="true" className="absolute inset-x-0 top-0 h-[78%] w-full object-cover [mask-image:linear-gradient(180deg,#000_35%,transparent_100%)]" />
+        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-b from-transparent via-white/80 to-white" />
+        <div className="absolute bottom-5 left-1/2 h-6 w-[70%] -translate-x-1/2 rounded-[50%] bg-black/25 blur-md" />
         {data.vehicle.image && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={data.vehicle.image} alt={data.vehicle.name} className="absolute inset-x-0 bottom-1 mx-auto h-[85%] w-full object-contain object-bottom px-4 drop-shadow-[0_14px_14px_rgba(0,0,0,.35)]" />
+          <img src={data.vehicle.image} alt={data.vehicle.name} className="absolute inset-x-0 bottom-3 mx-auto h-[72%] w-full object-contain object-bottom px-6 mix-blend-multiply [image-rendering:auto]" />
         )}
         <span className="absolute left-4 top-4 rounded-full bg-[#0f2a1f]/90 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-[#F5E6C8]">{t.yourBooking}</span>
       </div>
@@ -526,11 +527,19 @@ export default function GuestForm({ token }: { token: string }) {
   );
 
   return (
-    <div className="min-h-screen bg-[#FAFAF7]">
+    <div className="relative min-h-screen bg-[#0b3d1f]">
+      {/* Landscape background (fixed, behind everything) */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,#0b3d1f_0%,#155f27_38%,#3f8f2f_62%,#2f7a2a_100%)]" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/images/registro/volcan.jpg" alt="" className="absolute inset-x-0 bottom-0 h-[62vh] w-full object-cover object-[72%_100%] [mask-image:linear-gradient(180deg,transparent_0%,#000_30%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(90%_60%_at_85%_0%,rgba(190,255,120,.18),transparent_60%)]" />
+        <div className="absolute inset-0 bg-black/10" />
+      </div>
       <style>{`@keyframes slothpop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}@keyframes slothin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}@keyframes slothswing{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2.5deg)}}.grunge{text-shadow:0 2px 0 rgba(0,0,0,.12);-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.9'/%3E%3C/filter%3E%3Crect width='120' height='60' filter='url(%23n)'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.9'/%3E%3C/filter%3E%3Crect width='120' height='60' filter='url(%23n)'/%3E%3C/svg%3E")}@media (prefers-reduced-motion:reduce){*{animation:none!important}}`}</style>
 
       {/* Header */}
-      <header className={`relative overflow-hidden bg-[radial-gradient(120%_90%_at_80%_0%,#2f9a2a_0%,#16702a_45%,#0b3d1f_100%)] text-white ${hero ? 'pb-28' : 'pb-5'}`}>
+      <header className={`relative overflow-hidden z-10 bg-[radial-gradient(120%_90%_at_80%_0%,rgba(60,170,50,.55)_0%,rgba(20,100,40,.25)_50%,transparent_100%)] text-white ${hero ? 'pb-28' : 'pb-5'}`}>
         <LeafPattern />
         <Leaf className="pointer-events-none absolute -bottom-16 -left-12 h-44 w-44 rotate-180 text-[#8CC63F] opacity-[0.12]" />
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -593,7 +602,7 @@ export default function GuestForm({ token }: { token: string }) {
         )}
       </header>
 
-      <main key={done ? 'done' : step} className={`relative mx-auto max-w-xl px-4 pb-36 ${hero ? '-mt-20' : 'pt-6'}`} style={{ animation: 'slothin .35s ease-out' }}>
+      <main key={done ? 'done' : step} className={`relative z-10 mx-auto max-w-xl px-4 pb-36 ${hero ? '-mt-20' : 'pt-6'}`} style={{ animation: 'slothin .35s ease-out' }}>
         {!data && !notFound && (
           <div className="flex flex-col items-center gap-3 rounded-[28px] bg-white p-10 text-center text-[#52796f] shadow-xl">
             <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-[#8CC63F] border-t-transparent" />
@@ -643,7 +652,7 @@ export default function GuestForm({ token }: { token: string }) {
         )}
 
         {data && !done && step === 1 && (
-          <div>
+          <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
             <StepHeader icon="👤" title={t.s1} sub={t.s1sub} />
             <div className="space-y-3">
               <Field label={t.fullName} value={f.fullName ?? ''} onChange={set('fullName')} required invalid={need('fullName')} autoComplete="name" />
@@ -669,7 +678,7 @@ export default function GuestForm({ token }: { token: string }) {
         )}
 
         {data && !done && step === 2 && (
-          <div>
+          <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
             <StepHeader icon="🚗" title={t.s2} sub={t.s2sub} />
             <div className="space-y-3">
               <Field label={t.licenseNumber} value={f.licenseNumber ?? ''} onChange={set('licenseNumber')} required invalid={need('licenseNumber')} />
@@ -683,7 +692,7 @@ export default function GuestForm({ token }: { token: string }) {
         )}
 
         {data && !done && step === 3 && (
-          <div>
+          <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
             <StepHeader icon="📸" title={t.s3} sub={t.s3sub} />
             <div className="space-y-3">
               <UploadCard t={t} title={t.docPhoto} hint={t.docHint} badge={t.required} required done={files.doc} state={up.doc} preview={previews.doc} onPick={(x) => upload('doc', x)} />
@@ -695,7 +704,7 @@ export default function GuestForm({ token }: { token: string }) {
         )}
 
         {data && !done && step === 4 && (
-          <div>
+          <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
             <StepHeader icon="✍️" title={t.s4} sub={t.s4sub} />
             <div className="space-y-3">
               <ReviewBlock
@@ -749,8 +758,8 @@ export default function GuestForm({ token }: { token: string }) {
         )}
 
         {data && (
-          <footer className="pt-10 text-center text-xs leading-relaxed text-[#52796f]">
-            <p className="font-semibold text-[#1B4332]">Sloth Rent a Car 🦥🍃</p>
+          <footer className="pt-10 text-center text-xs leading-relaxed text-white/75 [text-shadow:0_1px_4px_rgba(0,0,0,.4)]">
+            <p className="font-semibold text-white">Sloth Rent a Car 🦥🍃</p>
             <p>Turrialba, Ruta 10, Plaza Nuri · <a className="underline" href={WHATSAPP}>WhatsApp +506 7189 6080</a></p>
           </footer>
         )}
@@ -758,12 +767,12 @@ export default function GuestForm({ token }: { token: string }) {
 
       {/* Bottom action bar */}
       {data && !done && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#ece6d9] bg-white/90 px-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#0b3d1f]/75 px-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
           <div className="mx-auto max-w-xl">
             {error && <p className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">⚠️ {error}</p>}
             <div className="flex gap-2">
               {step > 0 && (
-                <button type="button" aria-label={t.back} onClick={() => go(stepIndex > 0 ? steps[stepIndex - 1] : 0)} className="rounded-full border border-[#e6e0d3] px-5 py-4 text-base font-semibold text-[#1B4332]">
+                <button type="button" aria-label={t.back} onClick={() => go(stepIndex > 0 ? steps[stepIndex - 1] : 0)} className="rounded-full border border-white/25 px-5 py-4 text-base font-semibold text-white">
                   ←
                 </button>
               )}
