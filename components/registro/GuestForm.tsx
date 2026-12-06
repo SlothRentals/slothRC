@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 type Lang = 'es' | 'en';
 type Kind = 'doc' | 'license' | 'receipt';
@@ -26,17 +26,32 @@ interface Summary {
 const T = {
   es: {
     hello: (n: string) => (n ? `¡Hola, ${n}!` : '¡Hola!'),
-    intro: 'Complete su registro para que la entrega de su vehículo sea rápida y sin papeleo. Toma unos 3 minutos.',
+    welcome: 'Su aventura en Costa Rica está por empezar. Complete su registro en línea y el día del retiro solo firma y se va. 🍃',
+    youNeed: 'Tenga a mano',
+    needDoc: 'Su cédula o pasaporte',
+    needLicense: 'Su licencia de conducir',
+    needTime: 'Unos 3 minutos',
+    start: 'Comenzar registro',
+    continue: 'Continuar',
+    back: 'Atrás',
+    stepOf: (a: number, b: number) => `Paso ${a} de ${b}`,
     yourBooking: 'Su reserva',
     pickup: 'Retiro',
     ret: 'Devolución',
-    place: 'Lugar de entrega',
-    s1: 'Datos personales',
+    place: 'Entrega',
+    days: (d: number) => `${d} ${d === 1 ? 'día' : 'días'}`,
+    pax: (n: number) => `${n} pasajeros`,
+    auto: 'Automático',
+    s1: 'Sus datos',
+    s1sub: 'Tal como aparecen en su documento de identidad.',
     s2: 'Licencia de conducir',
+    s2sub: 'Debe estar vigente durante todo el alquiler.',
     s3: 'Documentos',
-    s4: 'Confirmación',
-    fullName: 'Nombre completo (como aparece en su documento)',
-    docType: 'Tipo de documento',
+    s3sub: 'Tome una foto clara desde su celular. Se ven solo dentro de nuestro sistema.',
+    s4: 'Revise y firme',
+    s4sub: 'Confirme que todo esté correcto.',
+    fullName: 'Nombre completo',
+    docType: 'Documento',
     cedula: 'Cédula',
     pasaporte: 'Pasaporte',
     dimex: 'DIMEX',
@@ -48,37 +63,47 @@ const T = {
     address: 'Hotel o dirección en Costa Rica',
     addressPh: 'Ej. Hotel Casa Turire, Turrialba',
     licenseNumber: 'Número de licencia',
-    licenseCountry: 'País que emitió la licencia',
-    licenseExpiry: 'Vencimiento de la licencia',
-    flight: 'Número de vuelo (opcional)',
-    flightPh: 'Ej. AA 1234',
-    comments: 'Comentarios (opcional)',
+    licenseCountry: 'País de emisión',
+    licenseExpiry: 'Fecha de vencimiento',
+    flight: 'Número de vuelo',
+    flightPh: 'Ej. AA 1234 (opcional)',
+    comments: 'Comentarios o solicitudes',
+    commentsPh: 'Silla para niños, hora de llegada… (opcional)',
     docPhoto: 'Cédula o pasaporte',
-    docHint: 'Foto clara del frente, que se lean los datos.',
+    docHint: 'Frente, que se lean los datos',
     licensePhoto: 'Licencia de conducir',
-    licenseHint: 'Foto del frente de la licencia.',
+    licenseHint: 'Frente de la licencia',
     receiptPhoto: 'Comprobante de pago',
-    receiptHint: 'Opcional: transferencia o SINPE del adelanto.',
+    receiptHint: 'Transferencia o SINPE del adelanto',
     required: 'Obligatorio',
     optional: 'Opcional',
-    take: 'Tomar foto o elegir archivo',
+    take: 'Tomar foto o subir archivo',
     change: 'Cambiar',
     uploading: 'Subiendo…',
-    uploaded: 'Listo',
-    privacy: '🔒 Sus documentos se guardan de forma privada, solo los ve el equipo de Sloth Rent a Car y se eliminan 30 días después de la devolución.',
+    uploaded: 'Recibido',
+    privacy: 'Sus documentos se guardan en privado, solo los ve el equipo de Sloth Rent a Car y se eliminan 30 días después de la devolución.',
+    reviewPersonal: 'Datos personales',
+    reviewLicense: 'Licencia',
+    reviewDocs: 'Documentos',
+    edit: 'Editar',
     accept:
-      'Confirmo que los datos son correctos y acepto los requisitos de alquiler: edad mínima de 25 años, licencia con al menos 3 años de antigüedad, depósito de garantía y devolución del vehículo con el tanque lleno.',
-    signature: 'Firma: escriba su nombre completo',
+      'Confirmo que mis datos son correctos y acepto los requisitos de alquiler: edad mínima de 25 años, licencia con al menos 3 años de antigüedad, depósito de garantía y devolución con el tanque lleno.',
+    signature: 'Firma',
+    signaturePh: 'Escriba su nombre completo',
     submit: 'Enviar registro',
     sending: 'Enviando…',
-    under25: 'Para alquilar se requiere una edad mínima de 25 años.',
-    licenseExpired: 'La licencia debe estar vigente durante todo el alquiler.',
-    missing: 'Por favor complete los campos obligatorios.',
-    missingFiles: 'Falta subir la foto de su documento y de su licencia.',
+    under25: 'La edad mínima para alquilar es de 25 años.',
+    licenseExpired: 'La licencia debe estar vigente hasta la devolución.',
+    missing: 'Complete los campos marcados para continuar.',
+    missingFiles: 'Suba la foto de su documento y de su licencia para continuar.',
     error: 'Algo salió mal. Intente de nuevo o escríbanos por WhatsApp.',
-    doneTitle: '¡Registro recibido! 🎉',
-    doneText: 'Gracias. Ya tenemos todo listo para su retiro. Si necesita cambiar algo, escríbanos por WhatsApp.',
-    edit: 'Editar mis datos',
+    doneTitle: '¡Todo listo!',
+    doneText: (n: string) => `Gracias${n ? `, ${n}` : ''}. Recibimos su registro y su vehículo lo estará esperando. ¡Pura vida!`,
+    doneNext: 'El día del retiro',
+    doneNext1: 'Traiga su licencia y su documento originales',
+    doneNext2: 'Revisamos el vehículo juntos y firma el contrato',
+    doneNext3: '¡Y a disfrutar Costa Rica! 🦥',
+    editData: 'Editar mis datos',
     whatsapp: 'Escribir por WhatsApp',
     notFound: 'Este enlace no es válido o la reserva ya no está activa. Escríbanos por WhatsApp y con gusto le ayudamos.',
     loading: 'Cargando su reserva…',
@@ -87,17 +112,32 @@ const T = {
   },
   en: {
     hello: (n: string) => (n ? `Hi ${n}!` : 'Hi there!'),
-    intro: 'Complete your registration so pickup is quick and paperwork-free. It takes about 3 minutes.',
+    welcome: 'Your Costa Rica adventure is about to begin. Complete your registration online and on pickup day you just sign and go. 🍃',
+    youNeed: 'Have ready',
+    needDoc: 'Your passport or ID',
+    needLicense: 'Your driver’s license',
+    needTime: 'About 3 minutes',
+    start: 'Start registration',
+    continue: 'Continue',
+    back: 'Back',
+    stepOf: (a: number, b: number) => `Step ${a} of ${b}`,
     yourBooking: 'Your booking',
     pickup: 'Pickup',
     ret: 'Return',
-    place: 'Delivery place',
-    s1: 'Personal details',
+    place: 'Delivery',
+    days: (d: number) => `${d} ${d === 1 ? 'day' : 'days'}`,
+    pax: (n: number) => `${n} passengers`,
+    auto: 'Automatic',
+    s1: 'Your details',
+    s1sub: 'Exactly as they appear on your ID.',
     s2: 'Driver’s license',
+    s2sub: 'It must be valid for the whole rental.',
     s3: 'Documents',
-    s4: 'Confirmation',
-    fullName: 'Full name (as it appears on your ID)',
-    docType: 'Document type',
+    s3sub: 'Take a clear photo with your phone. Only our team can see them.',
+    s4: 'Review and sign',
+    s4sub: 'Make sure everything is correct.',
+    fullName: 'Full name',
+    docType: 'Document',
     cedula: 'National ID',
     pasaporte: 'Passport',
     dimex: 'DIMEX',
@@ -109,37 +149,47 @@ const T = {
     address: 'Hotel or address in Costa Rica',
     addressPh: 'e.g. Hotel Casa Turire, Turrialba',
     licenseNumber: 'License number',
-    licenseCountry: 'Country that issued the license',
-    licenseExpiry: 'License expiry date',
-    flight: 'Flight number (optional)',
-    flightPh: 'e.g. AA 1234',
-    comments: 'Comments (optional)',
+    licenseCountry: 'Issuing country',
+    licenseExpiry: 'Expiry date',
+    flight: 'Flight number',
+    flightPh: 'e.g. AA 1234 (optional)',
+    comments: 'Comments or requests',
+    commentsPh: 'Child seat, arrival time… (optional)',
     docPhoto: 'Passport or ID',
-    docHint: 'A clear photo of the front, with readable details.',
+    docHint: 'Front side, details readable',
     licensePhoto: 'Driver’s license',
-    licenseHint: 'A photo of the front of your license.',
+    licenseHint: 'Front of your license',
     receiptPhoto: 'Payment receipt',
-    receiptHint: 'Optional: bank transfer or SINPE for the advance.',
+    receiptHint: 'Bank transfer or SINPE for the advance',
     required: 'Required',
     optional: 'Optional',
-    take: 'Take a photo or choose a file',
+    take: 'Take a photo or upload',
     change: 'Change',
     uploading: 'Uploading…',
-    uploaded: 'Done',
-    privacy: '🔒 Your documents are stored privately, only the Sloth Rent a Car team can see them, and they are deleted 30 days after return.',
+    uploaded: 'Received',
+    privacy: 'Your documents are stored privately, only the Sloth Rent a Car team can see them, and they are deleted 30 days after return.',
+    reviewPersonal: 'Personal details',
+    reviewLicense: 'License',
+    reviewDocs: 'Documents',
+    edit: 'Edit',
     accept:
-      'I confirm my details are correct and I accept the rental requirements: minimum age 25, license held for at least 3 years, security deposit, and returning the vehicle with a full tank.',
-    signature: 'Signature: type your full name',
+      'I confirm my details are correct and accept the rental requirements: minimum age 25, license held for at least 3 years, security deposit, and returning the vehicle with a full tank.',
+    signature: 'Signature',
+    signaturePh: 'Type your full name',
     submit: 'Submit registration',
     sending: 'Sending…',
     under25: 'The minimum age to rent is 25.',
-    licenseExpired: 'Your license must be valid for the whole rental.',
-    missing: 'Please fill in the required fields.',
-    missingFiles: 'Please upload a photo of your ID and your license.',
+    licenseExpired: 'Your license must be valid until the return date.',
+    missing: 'Please complete the highlighted fields to continue.',
+    missingFiles: 'Please upload a photo of your ID and your license to continue.',
     error: 'Something went wrong. Please try again or message us on WhatsApp.',
-    doneTitle: 'Registration received! 🎉',
-    doneText: 'Thank you. Everything is ready for your pickup. If you need to change anything, message us on WhatsApp.',
-    edit: 'Edit my details',
+    doneTitle: 'You’re all set!',
+    doneText: (n: string) => `Thank you${n ? `, ${n}` : ''}. We received your registration and your vehicle will be waiting for you. Pura vida!`,
+    doneNext: 'On pickup day',
+    doneNext1: 'Bring your original license and ID',
+    doneNext2: 'We check the vehicle together and you sign the contract',
+    doneNext3: 'Enjoy Costa Rica! 🦥',
+    editData: 'Edit my details',
     whatsapp: 'Message us on WhatsApp',
     notFound: 'This link is not valid or the booking is no longer active. Message us on WhatsApp and we’ll be happy to help.',
     loading: 'Loading your booking…',
@@ -147,6 +197,7 @@ const T = {
     badType: 'Please use a photo (JPG, PNG) or a PDF.',
   },
 };
+type Strings = (typeof T)['es'];
 
 const WHATSAPP = 'https://wa.me/50671896080';
 
@@ -165,6 +216,11 @@ function ageAt(birth: string, on: string) {
   const [y, m, d] = on.split('-').map(Number);
   return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
 }
+function nights(a: string, b: string) {
+  return Math.max(1, Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000));
+}
+const isDate = (s?: string) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+const isEmail = (s?: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s || '');
 
 /** Shrinks photos so they upload fast from a phone (PDFs pass through). */
 async function prepareFile(file: File): Promise<File> {
@@ -183,57 +239,115 @@ async function prepareFile(file: File): Promise<File> {
   }
 }
 
-const inputCls =
-  'w-full rounded-xl border border-[#e3ddd0] bg-white px-4 py-3 text-base text-[#1f2a24] outline-none transition placeholder:text-[#9aa79f] focus:border-[#D4A017] focus:ring-2 focus:ring-[#D4A017]/30';
+/* ------------------------------------------------------------------ */
+/* Small UI pieces                                                     */
+/* ------------------------------------------------------------------ */
 
-function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+function Leaf({ className }: { className?: string }) {
   return (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold text-[#1B4332]">{label}</span>
-      {children}
-      {hint && <span className="mt-1 block text-xs text-rose-700">{hint}</span>}
+    <svg viewBox="0 0 120 120" className={className} aria-hidden="true">
+      <path d="M100 10C55 12 18 38 14 88c-1 8 0 16 2 22 6-30 24-58 58-76C48 54 30 78 24 104c40 4 76-26 80-70 1-8 0-16-4-24z" fill="currentColor" />
+    </svg>
+  );
+}
+
+function Field({
+  label, value, onChange, type = 'text', required, invalid, placeholder, autoComplete, inputMode,
+}: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; required?: boolean; invalid?: boolean;
+  placeholder?: string; autoComplete?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+}) {
+  return (
+    <label className={`block rounded-2xl border bg-white px-4 pb-2.5 pt-2 transition focus-within:border-[#D4A017] focus-within:ring-4 focus-within:ring-[#D4A017]/15 ${invalid ? 'border-rose-400' : 'border-[#e6e0d3]'}`}>
+      <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#52796f]">
+        {label}
+        {required && <span className="text-[#D4A017]"> *</span>}
+      </span>
+      <input
+        type={type}
+        value={value}
+        required={required}
+        autoComplete={autoComplete}
+        inputMode={inputMode}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-0.5 w-full bg-transparent text-base text-[#1f2a24] outline-none placeholder:text-[#a3ada7]"
+      />
     </label>
   );
 }
 
-function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+function StepHeader({ icon, title, sub }: { icon: string; title: string; sub: string }) {
   return (
-    <section className="rounded-3xl bg-white p-5 shadow-[0_2px_16px_rgba(15,42,31,0.06)] sm:p-6">
-      <h2 className="mb-4 flex items-center gap-3 font-heading text-lg font-bold text-[#0f2a1f]">
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0f2a1f] text-sm text-[#F5E6C8]">{n}</span>
-        {title}
-      </h2>
-      <div className="space-y-4">{children}</div>
-    </section>
+    <div className="mb-6">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F5E6C8] text-2xl">{icon}</div>
+      <h2 className="font-heading text-[26px] font-bold leading-tight text-[#0f2a1f]">{title}</h2>
+      <p className="mt-1 text-[15px] text-[#52796f]">{sub}</p>
+    </div>
   );
 }
 
 function UploadCard({
-  title, hint, badge, done, state, preview, onPick, t,
+  title, hint, badge, required, done, state, preview, onPick, t,
 }: {
-  title: string; hint: string; badge: string; done: boolean; state: 'idle' | 'uploading' | 'error'; preview?: string;
-  onPick: (f: File) => void; t: (typeof T)['es'];
+  title: string; hint: string; badge: string; required: boolean; done: boolean; state: 'idle' | 'uploading' | 'error';
+  preview?: string; onPick: (f: File) => void; t: Strings;
 }) {
   return (
-    <label className={`relative flex cursor-pointer items-center gap-4 rounded-2xl border-2 border-dashed p-4 transition ${done ? 'border-emerald-400 bg-emerald-50/60' : 'border-[#e3ddd0] bg-[#FAFAF7] hover:border-[#D4A017]'}`}>
+    <label
+      className={`relative flex cursor-pointer items-center gap-4 overflow-hidden rounded-3xl border p-3 pr-4 transition active:scale-[0.99] ${
+        done ? 'border-emerald-300 bg-emerald-50/70' : state === 'error' ? 'border-rose-300 bg-rose-50/60' : 'border-[#e6e0d3] bg-white hover:border-[#D4A017]'
+      }`}
+    >
       <input type="file" accept="image/*,application/pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); e.target.value = ''; }} />
-      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white text-3xl shadow-sm">
+      <div className={`relative flex h-20 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl ${done ? 'bg-white' : 'bg-gradient-to-br from-[#F5E6C8] to-[#fbf4e4]'}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : done ? '✅' : '📷'}
+        {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : <span className="text-3xl">{done ? '📄' : '📷'}</span>}
+        {state === 'uploading' && (
+          <div className="absolute inset-0 flex items-center justify-center bg-white/70">
+            <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-[#D4A017] border-t-transparent" />
+          </div>
+        )}
+        {done && state !== 'uploading' && (
+          <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-xs font-bold text-white shadow">✓</span>
+        )}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-semibold text-[#0f2a1f]">{title}</span>
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge === t.required ? 'bg-[#0f2a1f] text-white' : 'bg-[#F5E6C8] text-[#1B4332]'}`}>{badge}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${required ? 'bg-[#0f2a1f] text-[#F5E6C8]' : 'bg-[#F5E6C8] text-[#1B4332]'}`}>{badge}</span>
         </div>
         <p className="mt-0.5 text-xs text-[#52796f]">{hint}</p>
-        <p className={`mt-1.5 text-sm font-semibold ${done ? 'text-emerald-700' : state === 'error' ? 'text-rose-700' : 'text-[#b8860b]'}`}>
-          {state === 'uploading' ? t.uploading : done ? `✓ ${t.uploaded} · ${t.change}` : t.take}
+        <p className={`mt-2 text-sm font-semibold ${done ? 'text-emerald-700' : 'text-[#b8860b]'}`}>
+          {state === 'uploading' ? t.uploading : done ? `✓ ${t.uploaded} · ${t.change}` : `＋ ${t.take}`}
         </p>
       </div>
     </label>
   );
 }
+
+function ReviewBlock({ title, rows, onEdit, t }: { title: string; rows: [string, string | undefined][]; onEdit: () => void; t: Strings }) {
+  return (
+    <div className="rounded-3xl border border-[#ece6d9] bg-white p-4">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-xs font-bold uppercase tracking-widest text-[#52796f]">{title}</p>
+        <button type="button" onClick={onEdit} className="rounded-full px-3 py-1 text-xs font-semibold text-[#b8860b] hover:bg-[#F5E6C8]">{t.edit}</button>
+      </div>
+      <dl className="space-y-1.5 text-sm">
+        {rows.filter(([, v]) => v).map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-4">
+            <dt className="text-[#52796f]">{k}</dt>
+            <dd className="text-right font-medium text-[#1f2a24]">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function GuestForm({ token }: { token: string }) {
   const [data, setData] = useState<Summary | null>(null);
@@ -244,6 +358,8 @@ export default function GuestForm({ token }: { token: string }) {
   const [files, setFiles] = useState<Record<Kind, boolean>>({ doc: false, license: false, receipt: false });
   const [up, setUp] = useState<Record<Kind, 'idle' | 'uploading' | 'error'>>({ doc: 'idle', license: 'idle', receipt: 'idle' });
   const [previews, setPreviews] = useState<Partial<Record<Kind, string>>>({});
+  const [step, setStep] = useState(0); // 0 welcome · 1 personal · 2 license · 3 documents · 4 review
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
@@ -263,7 +379,39 @@ export default function GuestForm({ token }: { token: string }) {
       .catch(() => setNotFound(true));
   }, [token]);
 
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const steps = useMemo(() => (data?.uploads ? [1, 2, 3, 4] : [1, 2, 4]), [data?.uploads]);
+  const stepIndex = steps.indexOf(step);
+  const set = (k: string) => (v: string) => {
+    setF((x) => ({ ...x, [k]: v }));
+    setError('');
+  };
+  const first = (data?.customer || f.fullName || '').trim().split(/\s+/)[0] || '';
+
+  const under25 = Boolean(data && isDate(f.birthDate) && ageAt(f.birthDate, data.start) < 25);
+  const expired = Boolean(data && isDate(f.licenseExpiry) && f.licenseExpiry < data.end);
+  const need = (k: string) => tried && !String(f[k] ?? '').trim();
+
+  const stepValid = (s: number) => {
+    if (s === 1) return ['fullName', 'docNumber', 'nationality', 'phone'].every((k) => String(f[k] ?? '').trim()) && isDate(f.birthDate) && isEmail(f.email);
+    if (s === 2) return Boolean(String(f.licenseNumber ?? '').trim()) && isDate(f.licenseExpiry);
+    if (s === 3) return files.doc && files.license;
+    return true;
+  };
+
+  const go = (s: number) => {
+    setError('');
+    setTried(false);
+    setStep(s);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const next = () => {
+    if (!stepValid(step)) {
+      setTried(true);
+      setError(step === 3 ? t.missingFiles : t.missing);
+      return;
+    }
+    go(steps[stepIndex + 1]);
+  };
 
   const upload = async (kind: Kind, raw: File) => {
     setError('');
@@ -291,13 +439,12 @@ export default function GuestForm({ token }: { token: string }) {
     }
   };
 
-  const under25 = data && /^\d{4}-\d{2}-\d{2}$/.test(f.birthDate || '') && ageAt(f.birthDate, data.start) < 25;
-  const expired = data && /^\d{4}-\d{2}-\d{2}$/.test(f.licenseExpiry || '') && f.licenseExpiry < data.end;
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setError('');
-    if (data?.uploads && (!files.doc || !files.license)) return setError(t.missingFiles);
+    if (!accept || !String(f.signature ?? '').trim()) {
+      setTried(true);
+      return setError(t.missing);
+    }
     setBusy(true);
     const res = await fetch(`/api/registro/${encodeURIComponent(token)}`, {
       method: 'POST',
@@ -314,18 +461,60 @@ export default function GuestForm({ token }: { token: string }) {
     setError(d?.error === 'missing_files' ? t.missingFiles : d?.error === 'missing_fields' ? t.missing : t.error);
   };
 
-  const first = (data?.customer || f.fullName || '').trim().split(/\s+/)[0] || '';
+  const docLabel = f.docType === 'pasaporte' ? t.pasaporte : f.docType === 'dimex' ? t.dimex : t.cedula;
+  const hero = step === 0 || done || !data;
+  const uploading = up.doc === 'uploading' || up.license === 'uploading' || up.receipt === 'uploading';
+
+  const bookingCard = data && (
+    <div className="overflow-hidden rounded-[28px] bg-white shadow-[0_20px_50px_-20px_rgba(15,42,31,0.35)]">
+      <div className="relative h-48 bg-gradient-to-br from-[#f6f1e6] to-[#ebe3d1]">
+        {data.vehicle.image && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={data.vehicle.image} alt={data.vehicle.name} className="absolute inset-0 h-full w-full object-contain p-3" />
+        )}
+        <span className="absolute left-4 top-4 rounded-full bg-[#0f2a1f]/90 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-[#F5E6C8]">{t.yourBooking}</span>
+      </div>
+      <div className="p-5">
+        <div className="flex items-end justify-between gap-3">
+          <p className="font-heading text-2xl font-bold text-[#0f2a1f]">
+            {data.vehicle.name}
+            {data.vehicle.year ? <span className="ml-1.5 text-lg font-semibold text-[#52796f]">{data.vehicle.year}</span> : null}
+          </p>
+          <span className="shrink-0 rounded-full bg-[#F5E6C8] px-3 py-1 text-xs font-bold text-[#1B4332]">{t.days(nights(data.start, data.end))}</span>
+        </div>
+        {data.vehicle.passengers > 0 && <p className="mt-1 text-sm text-[#52796f]">👥 {t.pax(data.vehicle.passengers)} · ⚙️ {t.auto}</p>}
+        <div className="mt-4 flex items-center gap-2">
+          {([
+            [t.pickup, data.start, data.pickupTime],
+            [t.ret, data.end, data.returnTime],
+          ] as const).map(([label, d, time], i) => (
+            <div key={label} className="contents">
+              {i === 1 && <span className="text-lg text-[#D4A017]">→</span>}
+              <div className="flex-1 rounded-2xl bg-[#FAFAF7] px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#52796f]">{label}</p>
+                <p className="text-[15px] font-bold text-[#1B4332]">{fmtDate(d, lang)}</p>
+                {time && <p className="text-xs text-[#3c4a43]">{fmtTime(time, lang)}</p>}
+              </div>
+            </div>
+          ))}
+        </div>
+        {data.place && <p className="mt-3 text-sm text-[#1f2a24]">📍 <span className="text-[#52796f]">{t.place}:</span> <b>{data.place}</b></p>}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-[#FAFAF7] pb-16">
-      {/* Hero */}
-      <header className="relative overflow-hidden bg-[#0f2a1f] px-5 pb-24 pt-6 text-white">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#1B4332] opacity-60" />
-        <div className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-[#D4A017] opacity-10" />
-        <div className="relative mx-auto flex max-w-xl items-center justify-between">
+    <div className="min-h-screen bg-[#FAFAF7]">
+      <style>{`@keyframes slothpop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}@keyframes slothin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}`}</style>
+
+      {/* Header */}
+      <header className={`relative overflow-hidden bg-[#0f2a1f] text-white ${hero ? 'pb-28' : 'pb-5'}`}>
+        <Leaf className="pointer-events-none absolute -right-10 -top-6 h-48 w-48 text-[#1B4332] opacity-70" />
+        <Leaf className="pointer-events-none absolute -bottom-16 -left-12 h-44 w-44 rotate-180 text-[#D4A017] opacity-[0.08]" />
+        <div className="relative mx-auto flex max-w-xl items-center justify-between px-5 pt-5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/LOGOSLOTH.png" alt="Sloth Rent a Car" className="h-10 w-auto" />
-          <div className="flex rounded-full bg-white/10 p-1 text-xs font-semibold">
+          <img src="/images/LOGOSLOTH.png" alt="Sloth Rent a Car" className="h-9 w-auto" />
+          <div className="flex rounded-full bg-white/10 p-1 text-xs font-bold backdrop-blur">
             {(['es', 'en'] as const).map((l) => (
               <button key={l} type="button" onClick={() => setLang(l)} className={`rounded-full px-3 py-1.5 transition ${lang === l ? 'bg-[#D4A017] text-[#0f2a1f]' : 'text-white/80'}`}>
                 {l.toUpperCase()}
@@ -333,126 +522,227 @@ export default function GuestForm({ token }: { token: string }) {
             ))}
           </div>
         </div>
-        {data && (
-          <div className="relative mx-auto mt-8 max-w-xl">
-            <h1 className="font-heading text-3xl font-bold leading-tight">{done ? t.doneTitle : `${t.hello(first)} 🦥`}</h1>
-            <p className="mt-2 text-[15px] leading-relaxed text-white/80">{done ? t.doneText : t.intro}</p>
+
+        {data && !done && step > 0 && (
+          <div className="relative mx-auto mt-5 max-w-xl px-5">
+            <div className="mb-2 flex items-center justify-between text-xs font-semibold text-white/70">
+              <span>{t.stepOf(stepIndex + 1, steps.length)}</span>
+              <span>{data.vehicle.name} · {fmtDate(data.start, lang)}</span>
+            </div>
+            <div className="flex gap-1.5">
+              {steps.map((s, i) => (
+                <div key={s} className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+                  <div className="h-full rounded-full bg-[#D4A017] transition-all duration-500" style={{ width: i <= stepIndex ? '100%' : '0%' }} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {data && hero && (
+          <div className="relative mx-auto mt-9 max-w-xl px-5">
+            {done ? (
+              <>
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#D4A017] text-3xl font-bold text-[#0f2a1f] shadow-[0_0_0_8px_rgba(212,160,23,0.2)]" style={{ animation: 'slothpop .55s ease-out' }}>✓</div>
+                <h1 className="font-heading text-[34px] font-bold leading-tight">{t.doneTitle}</h1>
+                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/80">{t.doneText(first)}</p>
+              </>
+            ) : (
+              <>
+                <h1 className="font-heading text-[34px] font-bold leading-tight">{t.hello(first)} 🦥</h1>
+                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/80">{t.welcome}</p>
+              </>
+            )}
           </div>
         )}
       </header>
 
-      <main className="relative mx-auto -mt-16 max-w-xl space-y-5 px-4">
-        {!data && !notFound && <div className="rounded-3xl bg-white p-8 text-center text-[#52796f] shadow">{t.loading}</div>}
+      <main key={done ? 'done' : step} className={`relative mx-auto max-w-xl px-4 pb-36 ${hero ? '-mt-20' : 'pt-6'}`} style={{ animation: 'slothin .35s ease-out' }}>
+        {!data && !notFound && (
+          <div className="flex flex-col items-center gap-3 rounded-[28px] bg-white p-10 text-center text-[#52796f] shadow-xl">
+            <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-[#D4A017] border-t-transparent" />
+            {t.loading}
+          </div>
+        )}
         {notFound && (
-          <div className="space-y-4 rounded-3xl bg-white p-6 text-center shadow">
-            <p className="text-4xl">🦥</p>
+          <div className="space-y-4 rounded-[28px] bg-white p-7 text-center shadow-xl">
+            <p className="text-5xl">🦥</p>
             <p className="text-[#1f2a24]">{t.notFound}</p>
-            <a href={WHATSAPP} className="inline-block rounded-full bg-[#25D366] px-5 py-3 font-semibold text-white">💬 {t.whatsapp}</a>
+            <a href={WHATSAPP} className="inline-block rounded-full bg-[#25D366] px-6 py-3.5 font-semibold text-white">💬 {t.whatsapp}</a>
+          </div>
+        )}
+
+        {data && done && (
+          <div className="space-y-4">
+            {bookingCard}
+            <div className="rounded-[28px] bg-white p-5 shadow-sm">
+              <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[#52796f]">{t.doneNext}</p>
+              {[t.doneNext1, t.doneNext2, t.doneNext3].map((x, i) => (
+                <div key={x} className="flex items-start gap-3 py-1.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0f2a1f] text-xs font-bold text-[#F5E6C8]">{i + 1}</span>
+                  <span className="text-[15px] text-[#1f2a24]">{x}</span>
+                </div>
+              ))}
+            </div>
+            <a href={WHATSAPP} className="flex items-center justify-center gap-2 rounded-full bg-[#25D366] py-4 font-semibold text-white shadow-lg shadow-[#25D366]/25">💬 {t.whatsapp}</a>
+            <button type="button" onClick={() => { setDone(false); go(steps[steps.length - 1]); }} className="w-full rounded-full py-3 text-sm font-semibold text-[#52796f] underline-offset-4 hover:underline">{t.editData}</button>
+          </div>
+        )}
+
+        {data && !done && step === 0 && (
+          <div className="space-y-4">
+            {bookingCard}
+            <div className="rounded-[28px] bg-white p-5 shadow-sm">
+              <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[#52796f]">{t.youNeed}</p>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                {[['🪪', t.needDoc], ['🚗', t.needLicense], ['⏱️', t.needTime]].map(([i, l]) => (
+                  <div key={l} className="rounded-2xl bg-[#FAFAF7] px-2 py-3">
+                    <div className="text-2xl">{i}</div>
+                    <div className="mt-1 text-xs font-medium leading-snug text-[#1f2a24]">{l}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {data && !done && step === 1 && (
+          <div>
+            <StepHeader icon="👤" title={t.s1} sub={t.s1sub} />
+            <div className="space-y-3">
+              <Field label={t.fullName} value={f.fullName ?? ''} onChange={set('fullName')} required invalid={need('fullName')} autoComplete="name" />
+              <div className="flex gap-1.5 rounded-2xl bg-[#efeadf] p-1.5">
+                {(['cedula', 'pasaporte', 'dimex'] as const).map((d) => (
+                  <button key={d} type="button" onClick={() => set('docType')(d)} className={`flex-1 rounded-xl py-2.5 text-sm font-semibold transition ${f.docType === d ? 'bg-white text-[#0f2a1f] shadow-sm' : 'text-[#52796f]'}`}>
+                    {t[d]}
+                  </button>
+                ))}
+              </div>
+              <Field label={`${t.docNumber} · ${docLabel}`} value={f.docNumber ?? ''} onChange={set('docNumber')} required invalid={need('docNumber')} />
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t.nationality} value={f.nationality ?? ''} onChange={set('nationality')} required invalid={need('nationality')} autoComplete="country-name" />
+                <Field label={t.birthDate} type="date" value={f.birthDate ?? ''} onChange={set('birthDate')} required invalid={tried && !isDate(f.birthDate)} autoComplete="bday" />
+              </div>
+              {under25 && <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">⚠️ {t.under25}</p>}
+              <Field label={t.phone} type="tel" value={f.phone ?? ''} onChange={set('phone')} required invalid={need('phone')} autoComplete="tel" inputMode="tel" />
+              <Field label={t.email} type="email" value={f.email ?? ''} onChange={set('email')} required invalid={tried && !isEmail(f.email)} autoComplete="email" inputMode="email" />
+              <Field label={t.address} value={f.address ?? ''} onChange={set('address')} placeholder={t.addressPh} />
+              <Field label={t.flight} value={f.flight ?? ''} onChange={set('flight')} placeholder={t.flightPh} />
+            </div>
+          </div>
+        )}
+
+        {data && !done && step === 2 && (
+          <div>
+            <StepHeader icon="🚗" title={t.s2} sub={t.s2sub} />
+            <div className="space-y-3">
+              <Field label={t.licenseNumber} value={f.licenseNumber ?? ''} onChange={set('licenseNumber')} required invalid={need('licenseNumber')} />
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t.licenseCountry} value={f.licenseCountry ?? ''} onChange={set('licenseCountry')} />
+                <Field label={t.licenseExpiry} type="date" value={f.licenseExpiry ?? ''} onChange={set('licenseExpiry')} required invalid={tried && !isDate(f.licenseExpiry)} />
+              </div>
+              {expired && <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">⚠️ {t.licenseExpired}</p>}
+            </div>
+          </div>
+        )}
+
+        {data && !done && step === 3 && (
+          <div>
+            <StepHeader icon="📸" title={t.s3} sub={t.s3sub} />
+            <div className="space-y-3">
+              <UploadCard t={t} title={t.docPhoto} hint={t.docHint} badge={t.required} required done={files.doc} state={up.doc} preview={previews.doc} onPick={(x) => upload('doc', x)} />
+              <UploadCard t={t} title={t.licensePhoto} hint={t.licenseHint} badge={t.required} required done={files.license} state={up.license} preview={previews.license} onPick={(x) => upload('license', x)} />
+              <UploadCard t={t} title={t.receiptPhoto} hint={t.receiptHint} badge={t.optional} required={false} done={files.receipt} state={up.receipt} preview={previews.receipt} onPick={(x) => upload('receipt', x)} />
+              <p className="flex gap-2 rounded-2xl bg-[#eef4f0] px-4 py-3 text-xs leading-relaxed text-[#1B4332]"><span>🔒</span><span>{t.privacy}</span></p>
+            </div>
+          </div>
+        )}
+
+        {data && !done && step === 4 && (
+          <div>
+            <StepHeader icon="✍️" title={t.s4} sub={t.s4sub} />
+            <div className="space-y-3">
+              <ReviewBlock
+                t={t}
+                title={t.reviewPersonal}
+                onEdit={() => go(1)}
+                rows={[
+                  [t.fullName, f.fullName],
+                  [docLabel, f.docNumber],
+                  [t.nationality, f.nationality],
+                  [t.birthDate, f.birthDate],
+                  [t.phone, f.phone],
+                  [t.email, f.email],
+                  [t.address, f.address],
+                  [t.flight, f.flight],
+                ]}
+              />
+              <ReviewBlock t={t} title={t.reviewLicense} onEdit={() => go(2)} rows={[[t.licenseNumber, f.licenseNumber], [t.licenseCountry, f.licenseCountry], [t.licenseExpiry, f.licenseExpiry]]} />
+              {data.uploads && (
+                <ReviewBlock
+                  t={t}
+                  title={t.reviewDocs}
+                  onEdit={() => go(3)}
+                  rows={[
+                    [t.docPhoto, files.doc ? `✓ ${t.uploaded}` : '—'],
+                    [t.licensePhoto, files.license ? `✓ ${t.uploaded}` : '—'],
+                    [t.receiptPhoto, files.receipt ? `✓ ${t.uploaded}` : '—'],
+                  ]}
+                />
+              )}
+              <label className="block rounded-3xl border border-[#ece6d9] bg-white p-4">
+                <span className="block text-xs font-bold uppercase tracking-widest text-[#52796f]">{t.comments}</span>
+                <textarea rows={2} placeholder={t.commentsPh} value={f.comments ?? ''} onChange={(e) => set('comments')(e.target.value)} className="mt-1 w-full resize-none bg-transparent text-base outline-none placeholder:text-[#a3ada7]" />
+              </label>
+              <label className={`flex items-start gap-3 rounded-3xl border bg-white p-4 ${tried && !accept ? 'border-rose-300' : 'border-[#ece6d9]'}`}>
+                <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} className="mt-0.5 h-6 w-6 shrink-0 accent-[#D4A017]" />
+                <span className="text-sm leading-relaxed text-[#1f2a24]">{t.accept}</span>
+              </label>
+              <div className={`rounded-3xl border bg-white p-4 ${tried && !String(f.signature ?? '').trim() ? 'border-rose-300' : 'border-[#ece6d9]'}`}>
+                <p className="text-xs font-bold uppercase tracking-widest text-[#52796f]">{t.signature}</p>
+                <input
+                  value={f.signature ?? ''}
+                  onChange={(e) => set('signature')(e.target.value)}
+                  placeholder={t.signaturePh}
+                  className="mt-1 w-full border-b-2 border-dashed border-[#d9d1bf] bg-transparent pb-2 pt-3 font-serif text-3xl italic text-[#0f2a1f] outline-none placeholder:font-sans placeholder:text-base placeholder:not-italic placeholder:text-[#a3ada7] focus:border-[#D4A017]"
+                />
+                <p className="mt-2 text-xs text-[#a3ada7]">{new Date().toLocaleDateString(lang === 'es' ? 'es-CR' : 'en-US', { dateStyle: 'long' })}</p>
+              </div>
+            </div>
           </div>
         )}
 
         {data && (
-          <>
-            {/* Booking card */}
-            <div className="overflow-hidden rounded-3xl bg-white shadow-[0_8px_30px_rgba(15,42,31,0.12)]">
-              {data.vehicle.image && (
-                <div className="bg-[#f3f1ea]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={data.vehicle.image} alt={data.vehicle.name} className="mx-auto h-44 w-full object-contain" />
-                </div>
-              )}
-              <div className="p-5">
-                <p className="text-xs font-bold uppercase tracking-widest text-[#52796f]">{t.yourBooking}</p>
-                <p className="mt-1 font-heading text-xl font-bold text-[#0f2a1f]">
-                  {data.vehicle.name} {data.vehicle.year ? <span className="font-normal text-[#52796f]">{data.vehicle.year}</span> : null}
-                </p>
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  {[
-                    [t.pickup, data.start, data.pickupTime],
-                    [t.ret, data.end, data.returnTime],
-                  ].map(([label, d, time]) => (
-                    <div key={label} className="rounded-2xl bg-[#FAFAF7] p-3">
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-[#52796f]">{label}</p>
-                      <p className="mt-0.5 font-semibold text-[#1B4332]">{fmtDate(d, lang)}</p>
-                      {time && <p className="text-sm text-[#1f2a24]">🕒 {fmtTime(time, lang)}</p>}
-                    </div>
-                  ))}
-                </div>
-                {data.place && <p className="mt-3 text-sm text-[#1f2a24]">📍 <b>{t.place}:</b> {data.place}</p>}
-              </div>
-            </div>
-
-            {done ? (
-              <div className="space-y-3 rounded-3xl bg-white p-6 text-center shadow">
-                <p className="text-5xl">✅</p>
-                <a href={WHATSAPP} className="block rounded-full bg-[#25D366] px-5 py-3.5 font-semibold text-white">💬 {t.whatsapp}</a>
-                <button type="button" onClick={() => setDone(false)} className="w-full rounded-full border border-[#0f2a1f] px-5 py-3 font-semibold text-[#0f2a1f]">{t.edit}</button>
-              </div>
-            ) : (
-              <form onSubmit={submit} className="space-y-5">
-                <Section n={1} title={t.s1}>
-                  <Field label={t.fullName}><input required autoComplete="name" className={inputCls} value={f.fullName ?? ''} onChange={set('fullName')} /></Field>
-                  <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
-                    <Field label={t.docType}>
-                      <select className={inputCls} value={f.docType} onChange={set('docType')}>
-                        <option value="cedula">{t.cedula}</option>
-                        <option value="pasaporte">{t.pasaporte}</option>
-                        <option value="dimex">{t.dimex}</option>
-                      </select>
-                    </Field>
-                    <Field label={t.docNumber}><input required className={inputCls} value={f.docNumber ?? ''} onChange={set('docNumber')} /></Field>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label={t.nationality}><input required autoComplete="country-name" className={inputCls} value={f.nationality ?? ''} onChange={set('nationality')} /></Field>
-                    <Field label={t.birthDate} hint={under25 ? t.under25 : undefined}><input required type="date" autoComplete="bday" className={inputCls} value={f.birthDate ?? ''} onChange={set('birthDate')} /></Field>
-                  </div>
-                  <Field label={t.phone}><input required type="tel" autoComplete="tel" className={inputCls} value={f.phone ?? ''} onChange={set('phone')} /></Field>
-                  <Field label={t.email}><input required type="email" autoComplete="email" className={inputCls} value={f.email ?? ''} onChange={set('email')} /></Field>
-                  <Field label={t.address}><input className={inputCls} placeholder={t.addressPh} value={f.address ?? ''} onChange={set('address')} /></Field>
-                  <Field label={t.flight}><input className={inputCls} placeholder={t.flightPh} value={f.flight ?? ''} onChange={set('flight')} /></Field>
-                </Section>
-
-                <Section n={2} title={t.s2}>
-                  <Field label={t.licenseNumber}><input required className={inputCls} value={f.licenseNumber ?? ''} onChange={set('licenseNumber')} /></Field>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label={t.licenseCountry}><input className={inputCls} value={f.licenseCountry ?? ''} onChange={set('licenseCountry')} /></Field>
-                    <Field label={t.licenseExpiry} hint={expired ? t.licenseExpired : undefined}><input required type="date" className={inputCls} value={f.licenseExpiry ?? ''} onChange={set('licenseExpiry')} /></Field>
-                  </div>
-                </Section>
-
-                {data.uploads && (
-                  <Section n={3} title={t.s3}>
-                    <UploadCard t={t} title={t.docPhoto} hint={t.docHint} badge={t.required} done={files.doc} state={up.doc} preview={previews.doc} onPick={(x) => upload('doc', x)} />
-                    <UploadCard t={t} title={t.licensePhoto} hint={t.licenseHint} badge={t.required} done={files.license} state={up.license} preview={previews.license} onPick={(x) => upload('license', x)} />
-                    <UploadCard t={t} title={t.receiptPhoto} hint={t.receiptHint} badge={t.optional} done={files.receipt} state={up.receipt} preview={previews.receipt} onPick={(x) => upload('receipt', x)} />
-                    <p className="text-xs leading-relaxed text-[#52796f]">{t.privacy}</p>
-                  </Section>
-                )}
-
-                <Section n={data.uploads ? 4 : 3} title={t.s4}>
-                  <Field label={t.comments}><textarea rows={2} className={inputCls} value={f.comments ?? ''} onChange={set('comments')} /></Field>
-                  <label className="flex items-start gap-3 rounded-2xl bg-[#FAFAF7] p-4">
-                    <input type="checkbox" required checked={accept} onChange={(e) => setAccept(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#D4A017]" />
-                    <span className="text-sm leading-relaxed text-[#1f2a24]">{t.accept}</span>
-                  </label>
-                  <Field label={t.signature}>
-                    <input required className={`${inputCls} font-heading text-xl italic`} value={f.signature ?? ''} onChange={set('signature')} />
-                  </Field>
-                  {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">⚠️ {error}</p>}
-                  <button type="submit" disabled={busy || up.doc === 'uploading' || up.license === 'uploading' || up.receipt === 'uploading'} className="w-full rounded-full bg-[#D4A017] py-4 text-base font-bold text-[#0f2a1f] shadow-lg shadow-[#D4A017]/30 transition hover:brightness-105 disabled:opacity-60">
-                    {busy ? t.sending : `${t.submit} →`}
-                  </button>
-                </Section>
-              </form>
-            )}
-
-            <footer className="pt-2 text-center text-xs leading-relaxed text-[#52796f]">
-              <p className="font-semibold text-[#1B4332]">Sloth Rent a Car 🦥🍃</p>
-              <p>Turrialba, Ruta 10, Plaza Nuri · WhatsApp <a className="underline" href={WHATSAPP}>+506 7189 6080</a></p>
-            </footer>
-          </>
+          <footer className="pt-10 text-center text-xs leading-relaxed text-[#52796f]">
+            <p className="font-semibold text-[#1B4332]">Sloth Rent a Car 🦥🍃</p>
+            <p>Turrialba, Ruta 10, Plaza Nuri · <a className="underline" href={WHATSAPP}>WhatsApp +506 7189 6080</a></p>
+          </footer>
         )}
       </main>
+
+      {/* Bottom action bar */}
+      {data && !done && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#ece6d9] bg-white/90 px-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
+          <div className="mx-auto max-w-xl">
+            {error && <p className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">⚠️ {error}</p>}
+            <div className="flex gap-2">
+              {step > 0 && (
+                <button type="button" aria-label={t.back} onClick={() => go(stepIndex > 0 ? steps[stepIndex - 1] : 0)} className="rounded-full border border-[#e6e0d3] px-5 py-4 text-base font-semibold text-[#1B4332]">
+                  ←
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy || uploading}
+                onClick={step === 0 ? () => go(steps[0]) : step === 4 ? submit : next}
+                className="flex-1 rounded-full bg-[#D4A017] py-4 text-base font-bold text-[#0f2a1f] shadow-[0_10px_25px_-8px_rgba(212,160,23,.55)] transition active:scale-[0.99] disabled:opacity-60"
+              >
+                {step === 0 ? `${t.start} →` : step === 4 ? (busy ? t.sending : `${t.submit} ✓`) : `${t.continue} →`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
