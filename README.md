@@ -61,6 +61,11 @@ Variables de entorno (Vercel → Settings → Environment Variables):
 | `EMAIL_FROM` | Remitente, p. ej. `Sloth Rent a Car <reservas@slothrentacar.com>` (el dominio debe estar verificado en Resend). |
 | `EMAIL_REPLY_TO` | Opcional: correo donde llegan las respuestas de los clientes. |
 | `ANTHROPIC_API_KEY` | Clave de la API de Claude para el Asistente IA. |
+| `MCP_SECRET` | Clave secreta (mínimo 16 caracteres) del conector para la app de Claude (`/api/mcp`). |
+
+### Conector para la app de Claude (`/api/mcp`)
+
+Servidor MCP remoto, solo lectura, para preguntar desde la app de Claude (web o celular) por disponibilidad, reservas, entregas e ingresos. En Claude: **Personalizar → Conectores → Agregar → Conector personalizado**, URL `https://<dominio>/api/mcp`, inicio de sesión **API key** enviada en el encabezado `Authorization` como `Bearer <MCP_SECRET>`. Herramientas: `consultar_disponibilidad`, `listar_reservas`, `resumen_periodo`, `hoy`.
 
 Secciones:
 
