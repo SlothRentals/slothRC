@@ -46,6 +46,26 @@ El tipo de cambio se obtiene de la API de Hacienda a través de `app/api/exchang
 
 ---
 
+## Panel privado (`/panel`)
+
+Panel de uso interno en `https://slothrentacar.com/panel`, protegido con usuario y contraseña (HTTP Basic Auth).
+
+Configurar en el hosting (Vercel → Settings → Environment Variables):
+
+| Variable | Descripción |
+|---|---|
+| `PANEL_PASSWORD` | Contraseña del panel (obligatoria; sin ella el panel queda bloqueado) |
+| `PANEL_USER` | Usuario (opcional, por defecto `admin`) |
+
+Secciones:
+
+- **Cotizar**: elige vehículo y días, calcula total y adelanto del 50%, opción de deducible cero, y genera el texto de cotización en español e inglés listo para copiar.
+- **Clientes**: registro de clientes/reservas con estado, fechas y notas, botón directo a WhatsApp. Se guarda en el navegador (localStorage); usar Exportar/Importar para respaldar o pasar a otro dispositivo.
+- **Respuestas**: respuestas rápidas ES/EN (primer contacto, requisitos, sin tarjeta, 7 pasajeros, etc.).
+- **Flota**: precios y datos de cada vehículo (tomados de `lib/fleet.ts`).
+
+---
+
 ## Estructura del proyecto
 
 ```
