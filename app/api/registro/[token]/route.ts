@@ -1,6 +1,6 @@
 import { fleet } from '@/lib/fleet';
 import { emailConfigured, sendEmail, siteUrl } from '@/lib/panel/email';
-import { publicSummary } from '@/lib/panel/registro';
+import { DEMO_TOKEN, demoSummary, publicSummary } from '@/lib/panel/registro';
 import { uploadsAvailable } from '@/lib/panel/files';
 import { findByFormToken, saveReservation } from '@/lib/panel/store';
 import type { GuestCheckin } from '@/lib/panel/types';
@@ -18,7 +18,10 @@ async function load(ctx: Ctx) {
   return r;
 }
 
-export async function GET(_req: Request, ctx: Ctx) {
+export async function GET(req: Request, ctx: Ctx) {
+  if ((await ctx.params).token === DEMO_TOKEN) {
+    return Response.json(demoSummary(new URL(req.url).searchParams.get('v')), { headers: noStore });
+  }
   const r = await load(ctx);
   if (!r) return Response.json({ error: 'not_found' }, { status: 404, headers: noStore });
   return Response.json(publicSummary(r), { headers: noStore });
@@ -27,6 +30,8 @@ export async function GET(_req: Request, ctx: Ctx) {
 const str = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
 
 export async function POST(req: Request, ctx: Ctx) {
+  // The sample form never saves anything.
+  if ((await ctx.params).token === DEMO_TOKEN) return Response.json({ ok: true }, { headers: noStore });
   const r = await load(ctx);
   if (!r) return Response.json({ error: 'not_found' }, { status: 404, headers: noStore });
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;

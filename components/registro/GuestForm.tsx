@@ -385,7 +385,7 @@ export default function GuestForm({ token }: { token: string }) {
   const t = T[lang];
 
   useEffect(() => {
-    fetch(`/api/registro/${encodeURIComponent(token)}`, { cache: 'no-store' })
+    fetch(`/api/registro/${encodeURIComponent(token)}${typeof window !== 'undefined' ? window.location.search : ''}`, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) throw new Error('nf');
         const d = (await res.json()) as Summary;

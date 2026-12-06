@@ -49,3 +49,17 @@ export function publicSummary(r: Reservation) {
   };
 }
 
+
+// Sample form for showing the design: /registro/muestra. Nothing is saved or emailed.
+export const DEMO_TOKEN = 'muestra';
+export function demoSummary(vehicleSlug?: string | null) {
+  const v = fleet.find((f) => f.slug === vehicleSlug) ?? fleet.find((f) => f.slug === 'suzuki-vitara-2024') ?? fleet[0];
+  const start = addDays(todayCR(), 14);
+  const now = new Date().toISOString();
+  const r: Reservation = {
+    id: 'muestra', vehicle: v.slug, kind: 'reserva', status: 'confirmada', start, end: addDays(start, 4),
+    pickupTime: '09:00', returnTime: '15:00', customer: 'Laura Méndez', phone: '', email: '',
+    place: 'Turrialba, Plaza Nuri', total: 0, advance: 0, guarantee: '', notes: '', createdAt: now, updatedAt: now,
+  };
+  return { ...publicSummary(r), uploads: true };
+}
