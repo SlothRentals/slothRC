@@ -48,21 +48,23 @@ El tipo de cambio se obtiene de la API de Hacienda a través de `app/api/exchang
 
 ## Panel privado (`/panel`)
 
-Panel de uso interno en `https://slothrentacar.com/panel`, protegido con usuario y contraseña (HTTP Basic Auth).
+Panel solo para los dueños en `https://slothrentacar.com/panel`, protegido con usuario y contraseña (HTTP Basic Auth). No cambia nada de la página pública.
 
-Configurar en el hosting (Vercel → Settings → Environment Variables):
+Variables de entorno (Vercel → Settings → Environment Variables):
 
 | Variable | Descripción |
 |---|---|
 | `PANEL_PASSWORD` | Contraseña del panel (obligatoria; sin ella el panel queda bloqueado) |
 | `PANEL_USER` | Usuario (opcional, por defecto `admin`) |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Base de datos Upstash Redis donde se guardan las reservas (Vercel → Storage → Upstash Redis las crea solas). También acepta `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`. En desarrollo local, sin estas variables, se guarda en `.data/panel.json`. |
 
 Secciones:
 
-- **Cotizar**: elige vehículo y días, calcula total y adelanto del 50%, opción de deducible cero, y genera el texto de cotización en español e inglés listo para copiar.
-- **Clientes**: registro de clientes/reservas con estado, fechas y notas, botón directo a WhatsApp. Se guarda en el navegador (localStorage); usar Exportar/Importar para respaldar o pasar a otro dispositivo.
-- **Respuestas**: respuestas rápidas ES/EN (primer contacto, requisitos, sin tarjeta, 7 pasajeros, etc.).
-- **Flota**: precios y datos de cada vehículo (tomados de `lib/fleet.ts`).
+- **Resumen de hoy**: vehículos disponibles y ocupados hoy, entregas y devoluciones de los próximos 7 días.
+- **Calendario**: mes completo, una fila por vehículo; verde = confirmada, amarillo = pendiente, gris = bloqueado (taller / uso propio). Clic en un día libre para reservar, clic en una reserva para editarla.
+- **Disponibilidad**: elegir un rango de fechas y ver qué vehículos están libres u ocupados.
+- **Reservas**: lista con búsqueda (cliente, teléfono, vehículo), fechas, entrega, total, adelanto y estado.
+- **Estadísticas**: por semana, mes o año: cantidad de alquileres, días alquilados, ocupación, ingresos y detalle por vehículo; en vista anual, ingresos por mes.
 
 ---
 

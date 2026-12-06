@@ -1,398 +1,364 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fleet } from '@/lib/fleet';
 import { cn, formatCRC } from '@/lib/utils';
+import type { Reservation } from '@/lib/panel/types';
+import {
+  MONTHS,
+  WEEKDAYS,
+  addDays,
+  monthDays,
+  overlapDays,
+  parse,
+  rentalDays,
+  todayCR,
+  toISO,
+} from '@/lib/panel/dates';
 
-/* ------------------------------------------------------------------ */
-/* Business settings used by the panel (edit here when they change)    */
-/* ------------------------------------------------------------------ */
-const ZERO_DEDUCTIBLE_USD_PER_DAY = 15;
-const ADVANCE_PERCENT = 50;
-const MIN_AGE = 25;
-const MIN_LICENSE_YEARS = 3;
-const LOCATION = 'Turrialba, Ruta 10, frente al colegio IET, Plaza Nuri';
-
-const STORAGE_KEY = 'sloth-panel-leads-v1';
-
-type Status = 'nuevo' | 'cotizado' | 'reservado' | 'entregado' | 'cerrado' | 'perdido';
-const STATUSES: { id: Status; label: string; color: string }[] = [
-  { id: 'nuevo', label: 'Nuevo', color: 'bg-sky-100 text-sky-800' },
-  { id: 'cotizado', label: 'Cotizado', color: 'bg-amber-100 text-amber-800' },
-  { id: 'reservado', label: 'Reservado', color: 'bg-emerald-100 text-emerald-800' },
-  { id: 'entregado', label: 'Entregado', color: 'bg-violet-100 text-violet-800' },
-  { id: 'cerrado', label: 'Cerrado', color: 'bg-gray-200 text-gray-700' },
-  { id: 'perdido', label: 'Perdido', color: 'bg-rose-100 text-rose-800' },
-];
-
-interface Lead {
-  id: string;
-  createdAt: string;
-  name: string;
-  phone: string;
-  vehicle: string;
-  pickup: string;
-  dropoff: string;
-  place: string;
-  status: Status;
-  notes: string;
-}
-
-const emptyLead = (): Omit<Lead, 'id' | 'createdAt'> => ({
-  name: '',
-  phone: '',
-  vehicle: '',
-  pickup: '',
-  dropoff: '',
-  place: '',
-  status: 'nuevo',
-  notes: '',
-});
-
-function daysBetween(a: string, b: string): number {
-  if (!a || !b) return 0;
-  const ms = new Date(b).getTime() - new Date(a).getTime();
-  return Math.max(0, Math.round(ms / 86_400_000));
-}
-
-function waLink(phone: string, text?: string): string {
-  const digits = phone.replace(/\D/g, '');
-  return `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
-}
-
-function useRate(): number | null {
-  const [rate, setRate] = useState<number | null>(null);
-  useEffect(() => {
-    fetch('/api/exchange-rate')
-      .then((r) => r.json())
-      .then((d) => {
-        const v = Number(d?.rate ?? d?.venta ?? d?.sell);
-        if (v > 0) setRate(v);
-      })
-      .catch(() => {});
-  }, []);
-  return rate;
-}
-
-/* ------------------------------------------------------------------ */
-/* Small UI helpers                                                    */
-/* ------------------------------------------------------------------ */
-function CopyBlock({ title, text }: { title: string; text: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="rounded-xl border border-forest/10 bg-white">
-      <div className="flex items-center justify-between border-b border-forest/10 px-3 py-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-forest-muted">{title}</span>
-        <button
-          type="button"
-          onClick={() => {
-            navigator.clipboard.writeText(text);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-          className="rounded-md bg-forest px-2.5 py-1 text-xs font-medium text-white hover:bg-forest-light"
-        >
-          {copied ? '¡Copiado!' : 'Copiar'}
-        </button>
-      </div>
-      <pre className="whitespace-pre-wrap px-3 py-2 font-sans text-sm text-gray-800">{text}</pre>
-    </div>
-  );
-}
+const API = '/panel/api/reservations';
+const vehicleName = (slug: string) => fleet.find((v) => v.slug === slug)?.name ?? slug;
+const priceOf = (slug: string) => fleet.find((v) => v.slug === slug)?.pricePerDayCRC ?? 0;
+const active = (r: Reservation) => r.status !== 'cancelada';
+const isRental = (r: Reservation) => r.kind === 'reserva' && active(r);
+/** Calendar occupancy: pickup day through return day, inclusive. */
+const occupies = (r: Reservation, day: string) => active(r) && r.start <= day && day <= r.end;
+const overlaps = (r: Reservation, from: string, to: string) => active(r) && r.start <= to && from <= r.end;
 
 const input =
   'w-full rounded-lg border border-forest/15 bg-white px-3 py-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-forest/20';
-const label = 'mb-1 block text-xs font-medium text-forest-muted';
+const labelCls = 'mb-1 block text-xs font-medium text-forest-muted';
+const card = 'rounded-2xl bg-white p-5 shadow-sm';
+
+type Draft = Omit<Reservation, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string };
+
+function newDraft(vehicle = fleet[0].slug, start = todayCR()): Draft {
+  const end = addDays(start, 2);
+  return {
+    vehicle,
+    kind: 'reserva',
+    status: 'pendiente',
+    start,
+    end,
+    customer: '',
+    phone: '',
+    place: '',
+    total: priceOf(vehicle) * 2,
+    advance: priceOf(vehicle),
+    guarantee: '',
+    notes: '',
+  };
+}
+
+function cellColor(r: Reservation): string {
+  if (r.kind === 'bloqueo') return 'bg-gray-400 text-white';
+  if (r.status === 'confirmada') return 'bg-forest text-white';
+  return 'bg-amber text-forest-dark';
+}
 
 /* ------------------------------------------------------------------ */
-/* Quote tab                                                           */
+/* Reservation form (modal)                                            */
 /* ------------------------------------------------------------------ */
-function QuoteTab({ rate }: { rate: number | null }) {
-  const [slug, setSlug] = useState(fleet[0].slug);
-  const [days, setDays] = useState(2);
-  const [zeroDed, setZeroDed] = useState(false);
-  const [customPrice, setCustomPrice] = useState('');
-  const [delivery, setDelivery] = useState('');
+function ReservationForm({
+  draft,
+  all,
+  onClose,
+  onSaved,
+}: {
+  draft: Draft;
+  all: Reservation[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [f, setF] = useState<Draft>(draft);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setF((x) => ({ ...x, [k]: v }));
 
-  const v = fleet.find((f) => f.slug === slug)!;
-  const perDay = Number(customPrice) > 0 ? Number(customPrice) : v.pricePerDayCRC;
-  const base = perDay * days;
-  const zeroDedCRC = zeroDed && rate ? ZERO_DEDUCTIBLE_USD_PER_DAY * rate * days : 0;
-  const total = base + zeroDedCRC;
-  const advance = (total * ADVANCE_PERCENT) / 100;
+  const days = f.end >= f.start ? rentalDays(f.start, f.end) : 0;
+  const conflicts = all.filter((r) => r.id !== f.id && r.vehicle === f.vehicle && overlaps(r, f.start, f.end));
 
-  const extraEs = zeroDed
-    ? `\n• Deducible cero: $${ZERO_DEDUCTIBLE_USD_PER_DAY}/día${rate ? ` (${formatCRC(zeroDedCRC)})` : ''}`
-    : '';
-  const extraEn = zeroDed
-    ? `\n• Zero deductible: $${ZERO_DEDUCTIBLE_USD_PER_DAY}/day${rate ? ` (${formatCRC(zeroDedCRC)})` : ''}`
-    : '';
-  const delEs = delivery ? `\n• Entrega: ${delivery}` : '';
-  const delEn = delivery ? `\n• Delivery: ${delivery}` : '';
+  const recalc = () => {
+    const total = priceOf(f.vehicle) * days;
+    setF((x) => ({ ...x, total, advance: Math.round(total / 2) }));
+  };
 
-  const es = `🦥🍃 Cotización Sloth Rent a Car
-• ${v.name} (${v.passengers} pasajeros, automático)
-• ${formatCRC(perDay)}/día × ${days} día${days === 1 ? '' : 's'} = ${formatCRC(base)}${extraEs}${delEs}
-• Total: ${formatCRC(total)}
-• Adelanto para reservar (${ADVANCE_PERCENT}%): ${formatCRC(advance)}
-Incluye seguro contra robo, pérdida total y daños a terceros. Se entrega con tanque lleno y se devuelve lleno.`;
+  const save = async () => {
+    if (f.end < f.start) return setError('La devolución es antes del retiro.');
+    if (
+      conflicts.length &&
+      !window.confirm(`Ese vehículo ya está ocupado en esas fechas (${conflicts.map((c) => c.customer || 'bloqueo').join(', ')}). ¿Guardar de todos modos?`)
+    )
+      return;
+    setBusy(true);
+    setError('');
+    const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+    setBusy(false);
+    if (!res.ok) return setError((await res.json().catch(() => ({}))).error || 'No se pudo guardar.');
+    onSaved();
+  };
 
-  const en = `🦥🍃 Sloth Rent a Car quote
-• ${v.name} (${v.passengers} passengers, automatic)
-• ${formatCRC(perDay)}/day × ${days} day${days === 1 ? '' : 's'} = ${formatCRC(base)}${extraEn}${delEn}
-• Total: ${formatCRC(total)}
-• Advance to reserve (${ADVANCE_PERCENT}%): ${formatCRC(advance)}
-Includes theft, total loss and third-party damage coverage. Delivered with a full tank, returned full.`;
+  const remove = async () => {
+    if (!f.id || !window.confirm('¿Borrar definitivamente esta reserva?')) return;
+    setBusy(true);
+    const res = await fetch(`${API}?id=${encodeURIComponent(f.id)}`, { method: 'DELETE' });
+    setBusy(false);
+    if (!res.ok) return setError('No se pudo borrar.');
+    onSaved();
+  };
+
+  const bloqueo = f.kind === 'bloqueo';
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,360px)_1fr]">
-      <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
-        <div>
-          <label className={label}>Vehículo</label>
-          <select className={input} value={slug} onChange={(e) => setSlug(e.target.value)}>
-            {fleet.map((f) => (
-              <option key={f.slug} value={f.slug}>
-                {f.name} — {formatCRC(f.pricePerDayCRC)}/día
-              </option>
-            ))}
-          </select>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={onClose}>
+      <div className="mt-8 w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="font-heading text-lg font-semibold text-forest">{f.id ? 'Editar' : 'Nueva'} {bloqueo ? 'bloqueo' : 'reserva'}</h3>
+          <button type="button" onClick={onClose} className="text-2xl leading-none text-gray-400 hover:text-gray-700">×</button>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+
+        <div className="mb-3 flex gap-2 text-sm">
+          {(['reserva', 'bloqueo'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => set('kind', k)}
+              className={cn('flex-1 rounded-lg border py-1.5', f.kind === k ? 'border-forest bg-forest text-white' : 'border-forest/20')}
+            >
+              {k === 'reserva' ? 'Reserva de cliente' : 'Bloqueo (taller / uso propio)'}
+            </button>
+          ))}
+        </div>
+
+        <div className="space-y-3">
           <div>
-            <label className={label}>Días</label>
-            <input
-              type="number"
-              min={1}
-              className={input}
-              value={days}
-              onChange={(e) => setDays(Math.max(1, Number(e.target.value) || 1))}
-            />
+            <label className={labelCls}>Vehículo</label>
+            <select className={input} value={f.vehicle} onChange={(e) => set('vehicle', e.target.value)}>
+              {fleet.map((v) => <option key={v.slug} value={v.slug}>{v.name}</option>)}
+            </select>
           </div>
-          <div>
-            <label className={label}>Precio/día especial (₡)</label>
-            <input
-              type="number"
-              className={input}
-              placeholder={String(v.pricePerDayCRC)}
-              value={customPrice}
-              onChange={(e) => setCustomPrice(e.target.value)}
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className={labelCls}>Retiro</label><input type="date" className={input} value={f.start} onChange={(e) => set('start', e.target.value)} /></div>
+            <div><label className={labelCls}>Devolución</label><input type="date" className={input} value={f.end} onChange={(e) => set('end', e.target.value)} /></div>
           </div>
-        </div>
-        <div>
-          <label className={label}>Entrega (opcional)</label>
-          <input
-            className={input}
-            placeholder="Ej: Aeropuerto SJO"
-            value={delivery}
-            onChange={(e) => setDelivery(e.target.value)}
-          />
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={zeroDed} onChange={(e) => setZeroDed(e.target.checked)} />
-          Deducible cero (${ZERO_DEDUCTIBLE_USD_PER_DAY}/día)
-        </label>
-        <div className="rounded-xl bg-sand-light p-4 text-sm">
-          <div className="flex justify-between"><span>Alquiler</span><b>{formatCRC(base)}</b></div>
-          {zeroDed && (
-            <div className="flex justify-between">
-              <span>Deducible cero</span>
-              <b>{rate ? formatCRC(zeroDedCRC) : `$${ZERO_DEDUCTIBLE_USD_PER_DAY * days}`}</b>
-            </div>
+          {days > 0 && <p className="text-xs text-forest-muted">{days} día{days === 1 ? '' : 's'} de alquiler</p>}
+          {conflicts.length > 0 && (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              ⚠️ Choca con: {conflicts.map((c) => `${c.customer || 'Bloqueo'} (${c.start} → ${c.end})`).join(', ')}
+            </p>
           )}
-          <div className="mt-2 flex justify-between border-t border-forest/10 pt-2 text-base">
-            <span>Total</span><b className="text-forest">{formatCRC(total)}</b>
-          </div>
-          <div className="flex justify-between text-forest-muted">
-            <span>Adelanto {ADVANCE_PERCENT}%</span><span>{formatCRC(advance)}</span>
-          </div>
-          {rate && (
-            <div className="mt-1 text-xs text-forest-muted">
-              Tipo de cambio: ₡{rate.toFixed(2)} · Total ≈ ${(total / rate).toFixed(0)}
-            </div>
+
+          {!bloqueo && (
+            <>
+              <div>
+                <label className={labelCls}>Estado</label>
+                <select className={input} value={f.status} onChange={(e) => set('status', e.target.value as Reservation['status'])}>
+                  <option value="pendiente">Pendiente (sin adelanto)</option>
+                  <option value="confirmada">Confirmada</option>
+                  <option value="cancelada">Cancelada</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className={labelCls}>Cliente</label><input className={input} value={f.customer} onChange={(e) => set('customer', e.target.value)} /></div>
+                <div><label className={labelCls}>WhatsApp</label><input className={input} placeholder="+506 ..." value={f.phone} onChange={(e) => set('phone', e.target.value)} /></div>
+              </div>
+              <div><label className={labelCls}>Lugar de entrega</label><input className={input} placeholder="Turrialba, Aeropuerto SJO..." value={f.place} onChange={(e) => set('place', e.target.value)} /></div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Total (₡) <button type="button" onClick={recalc} className="ml-1 text-forest underline">calcular</button></label>
+                  <input type="number" className={input} value={f.total || ''} onChange={(e) => set('total', Number(e.target.value))} />
+                </div>
+                <div><label className={labelCls}>Adelanto recibido (₡)</label><input type="number" className={input} value={f.advance || ''} onChange={(e) => set('advance', Number(e.target.value))} /></div>
+              </div>
+              <div>
+                <label className={labelCls}>Garantía</label>
+                <select className={input} value={f.guarantee} onChange={(e) => set('guarantee', e.target.value as Reservation['guarantee'])}>
+                  <option value="">—</option>
+                  <option value="tarjeta">Tarjeta de crédito</option>
+                  <option value="efectivo">Efectivo</option>
+                </select>
+              </div>
+            </>
+          )}
+          <div><label className={labelCls}>Notas</label><textarea rows={2} className={input} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></div>
+        </div>
+
+        {error && <p className="mt-3 text-sm text-rose-700">{error}</p>}
+
+        <div className="mt-4 flex gap-2">
+          <button type="button" disabled={busy} onClick={save} className="flex-1 rounded-lg bg-forest py-2 text-sm font-semibold text-white hover:bg-forest-light disabled:opacity-50">
+            {busy ? 'Guardando…' : 'Guardar'}
+          </button>
+          {f.id && (
+            <button type="button" disabled={busy} onClick={remove} className="rounded-lg border border-rose-200 px-3 text-sm text-rose-700">Borrar</button>
           )}
         </div>
       </div>
-      <div className="space-y-4">
-        <CopyBlock title="Español" text={es} />
-        <CopyBlock title="English" text={en} />
+    </div>
+  );
+}
+
+function UpcomingRow({ r, date, today, onOpen }: { r: Reservation; date: string; today: string; onOpen: (r: Reservation) => void }) {
+  return (
+    <button type="button" onClick={() => onOpen(r)} className="flex w-full justify-between gap-2 py-1 text-left text-sm hover:text-forest">
+      <span>{vehicleName(r.vehicle)} · {r.customer || '—'}</span>
+      <span className="text-forest-muted">{date === today ? 'Hoy' : parse(date).toLocaleDateString('es-CR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</span>
+    </button>
+  );
+}
+
+function Stat({ title, value, sub }: { title: string; value: string; sub?: string }) {
+  return (
+    <div className={card}>
+      <div className="text-xs font-medium uppercase tracking-wide text-forest-muted">{title}</div>
+      <div className="mt-1 font-heading text-2xl font-bold text-forest">{value}</div>
+      {sub && <div className="text-xs text-gray-500">{sub}</div>}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Summary (today)                                                     */
+/* ------------------------------------------------------------------ */
+function TodaySummary({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reservation) => void }) {
+  const today = todayCR();
+  const week = addDays(today, 7);
+  const busyToday = fleet.filter((v) => all.some((r) => r.vehicle === v.slug && occupies(r, today)));
+  const freeToday = fleet.filter((v) => !busyToday.includes(v));
+  const pickups = all.filter((r) => isRental(r) && r.start >= today && r.start <= week).sort((a, b) => a.start.localeCompare(b.start));
+  const returns = all.filter((r) => isRental(r) && r.end >= today && r.end <= week).sort((a, b) => a.end.localeCompare(b.end));
+
+  return (
+    <div className="grid gap-4 md:grid-cols-3">
+      <div className={card}>
+        <h3 className="mb-2 font-heading font-semibold text-forest">Hoy</h3>
+        <p className="text-sm"><b className="text-forest">{freeToday.length}</b> disponibles · <b>{busyToday.length}</b> ocupados</p>
+        <div className="mt-2 flex flex-wrap gap-1">
+          {fleet.map((v) => (
+            <span key={v.slug} className={cn('rounded-full px-2 py-0.5 text-xs', busyToday.includes(v) ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800')}>
+              {v.name}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className={card}>
+        <h3 className="mb-2 font-heading font-semibold text-forest">Entregas próximos 7 días</h3>
+        {pickups.length ? pickups.map((r) => <UpcomingRow key={r.id} r={r} date={r.start} today={today} onOpen={onOpen} />) : <p className="text-sm text-gray-500">Ninguna</p>}
+      </div>
+      <div className={card}>
+        <h3 className="mb-2 font-heading font-semibold text-forest">Devoluciones próximos 7 días</h3>
+        {returns.length ? returns.map((r) => <UpcomingRow key={r.id} r={r} date={r.end} today={today} onOpen={onOpen} />) : <p className="text-sm text-gray-500">Ninguna</p>}
       </div>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Leads / reservations tab                                            */
+/* Calendar                                                            */
 /* ------------------------------------------------------------------ */
-function LeadsTab() {
-  // LeadsTab only mounts on the client (after a tab click), so reading
-  // localStorage in the initializer is safe.
-  const [leads, setLeads] = useState<Lead[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as Lead[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [form, setForm] = useState(emptyLead());
-  const [editing, setEditing] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Status | 'todos'>('todos');
-  const [q, setQ] = useState('');
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(leads));
-  }, [leads]);
-
-  const save = () => {
-    if (!form.name && !form.phone) return;
-    if (editing) {
-      setLeads((ls) => ls.map((l) => (l.id === editing ? { ...l, ...form } : l)));
-    } else {
-      setLeads((ls) => [
-        { ...form, id: crypto.randomUUID(), createdAt: new Date().toISOString() },
-        ...ls,
-      ]);
-    }
-    setForm(emptyLead());
-    setEditing(null);
-  };
-
-  const shown = useMemo(() => {
-    const term = q.toLowerCase();
-    return leads.filter(
-      (l) =>
-        (filter === 'todos' || l.status === filter) &&
-        (!term || `${l.name} ${l.phone} ${l.vehicle} ${l.notes} ${l.place}`.toLowerCase().includes(term)),
-    );
-  }, [leads, filter, q]);
-
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify(leads, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `sloth-clientes-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-  };
-
-  const importJson = (file: File) => {
-    file.text().then((t) => {
-      try {
-        const data = JSON.parse(t);
-        if (Array.isArray(data)) setLeads(data);
-      } catch {}
-    });
-  };
-
-  const set = <K extends keyof Lead>(k: K, v: Lead[K]) => setForm((f) => ({ ...f, [k]: v }));
+function CalendarTab({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehicle: string, day: string) => void; onOpen: (r: Reservation) => void }) {
+  const today = todayCR();
+  const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
+  const days = monthDays(ym.y, ym.m);
+  const shift = (n: number) => setYm(({ y, m }) => ({ y: y + Math.floor((m + n) / 12), m: (((m + n) % 12) + 12) % 12 }));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,360px)_1fr]">
-      <div className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
-        <h3 className="font-heading font-semibold text-forest">{editing ? 'Editar cliente' : 'Nuevo cliente'}</h3>
-        <div className="grid grid-cols-2 gap-3">
-          <div><label className={label}>Nombre</label><input className={input} value={form.name} onChange={(e) => set('name', e.target.value)} /></div>
-          <div><label className={label}>WhatsApp</label><input className={input} placeholder="+506 ..." value={form.phone} onChange={(e) => set('phone', e.target.value)} /></div>
-        </div>
-        <div>
-          <label className={label}>Vehículo</label>
-          <select className={input} value={form.vehicle} onChange={(e) => set('vehicle', e.target.value)}>
-            <option value="">— Sin definir —</option>
-            {fleet.map((f) => <option key={f.slug} value={f.name}>{f.name}</option>)}
-          </select>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div><label className={label}>Retiro</label><input type="date" className={input} value={form.pickup} onChange={(e) => set('pickup', e.target.value)} /></div>
-          <div><label className={label}>Devolución</label><input type="date" className={input} value={form.dropoff} onChange={(e) => set('dropoff', e.target.value)} /></div>
-        </div>
-        <div><label className={label}>Lugar de entrega</label><input className={input} value={form.place} onChange={(e) => set('place', e.target.value)} /></div>
-        <div>
-          <label className={label}>Estado</label>
-          <select className={input} value={form.status} onChange={(e) => set('status', e.target.value as Status)}>
-            {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-        </div>
-        <div><label className={label}>Notas</label><textarea rows={3} className={input} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></div>
-        <div className="flex gap-2">
-          <button type="button" onClick={save} className="flex-1 rounded-lg bg-forest py-2 text-sm font-semibold text-white hover:bg-forest-light">
-            {editing ? 'Guardar cambios' : 'Agregar'}
-          </button>
-          {editing && (
-            <button type="button" onClick={() => { setEditing(null); setForm(emptyLead()); }} className="rounded-lg border border-forest/20 px-3 text-sm">
-              Cancelar
-            </button>
-          )}
+    <div className={cn(card, 'p-0')}>
+      <div className="flex flex-wrap items-center gap-3 border-b border-forest/10 p-4">
+        <button type="button" onClick={() => shift(-1)} className="rounded-lg border border-forest/20 px-3 py-1">‹</button>
+        <h3 className="min-w-40 text-center font-heading text-lg font-semibold text-forest">{MONTHS[ym.m]} {ym.y}</h3>
+        <button type="button" onClick={() => shift(1)} className="rounded-lg border border-forest/20 px-3 py-1">›</button>
+        <button type="button" onClick={() => setYm({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 })} className="text-sm text-forest underline">Hoy</button>
+        <div className="ml-auto flex flex-wrap gap-3 text-xs">
+          <span className="flex items-center gap-1"><i className="h-3 w-3 rounded bg-forest" /> Confirmada</span>
+          <span className="flex items-center gap-1"><i className="h-3 w-3 rounded bg-amber" /> Pendiente</span>
+          <span className="flex items-center gap-1"><i className="h-3 w-3 rounded bg-gray-400" /> Bloqueado</span>
+          <span className="flex items-center gap-1"><i className="h-3 w-3 rounded border border-forest/20 bg-white" /> Disponible</span>
         </div>
       </div>
-
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <input className={cn(input, 'max-w-xs')} placeholder="Buscar..." value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className={cn(input, 'w-auto')} value={filter} onChange={(e) => setFilter(e.target.value as Status | 'todos')}>
-            <option value="todos">Todos ({leads.length})</option>
-            {STATUSES.map((s) => (
-              <option key={s.id} value={s.id}>{s.label} ({leads.filter((l) => l.status === s.id).length})</option>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr>
+              <th className="sticky left-0 z-10 min-w-32 bg-white p-2 text-left font-medium text-forest-muted">Vehículo</th>
+              {days.map((d) => {
+                const wd = parse(d).getUTCDay();
+                return (
+                  <th key={d} className={cn('min-w-8 p-1 text-center font-normal', d === today && 'rounded-t bg-amber-light/40', (wd === 0 || wd === 6) && 'text-forest-muted')}>
+                    <div>{WEEKDAYS[wd]}</div>
+                    <div className="font-semibold">{Number(d.slice(8))}</div>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {fleet.map((v) => (
+              <tr key={v.slug} className="border-t border-forest/5">
+                <td className="sticky left-0 z-10 bg-white p-2 font-medium text-forest">{v.name}</td>
+                {days.map((d) => {
+                  const r = all.find((x) => x.vehicle === v.slug && occupies(x, d));
+                  return (
+                    <td key={d} className={cn('p-0.5', d === today && 'bg-amber-light/20')}>
+                      {r ? (
+                        <button
+                          type="button"
+                          title={`${r.kind === 'bloqueo' ? 'Bloqueado' : r.customer || 'Reserva'} · ${r.start} → ${r.end}${r.notes ? ` · ${r.notes}` : ''}`}
+                          onClick={() => onOpen(r)}
+                          className={cn('h-8 w-full truncate px-0.5', cellColor(r), r.start === d && 'rounded-l-md', r.end === d && 'rounded-r-md opacity-70')}
+                        >
+                          {r.start === d ? (r.kind === 'bloqueo' ? '⛔' : (r.customer || '•').slice(0, 3)) : ''}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          title="Disponible: clic para reservar"
+                          onClick={() => onNew(v.slug, d)}
+                          className="h-8 w-full rounded-md border border-dashed border-transparent hover:border-forest/30 hover:bg-emerald-50"
+                        />
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
             ))}
-          </select>
-          <div className="ml-auto flex gap-2 text-xs">
-            <button type="button" onClick={exportJson} className="rounded-lg border border-forest/20 bg-white px-3 py-2">Exportar</button>
-            <label className="cursor-pointer rounded-lg border border-forest/20 bg-white px-3 py-2">
-              Importar
-              <input type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
-            </label>
-          </div>
-        </div>
+          </tbody>
+        </table>
+      </div>
+      <p className="p-4 text-xs text-forest-muted">Clic en un día libre para crear una reserva; clic en una reserva para verla o editarla. El día de devolución se muestra más claro.</p>
+    </div>
+  );
+}
 
-        {shown.length === 0 && (
-          <p className="rounded-2xl bg-white p-6 text-center text-sm text-forest-muted shadow-sm">
-            No hay clientes todavía. Los datos se guardan en este navegador; use Exportar para respaldarlos.
-          </p>
-        )}
-
-        {shown.map((l) => {
-          const st = STATUSES.find((s) => s.id === l.status)!;
-          const d = daysBetween(l.pickup, l.dropoff);
+/* ------------------------------------------------------------------ */
+/* Availability search                                                 */
+/* ------------------------------------------------------------------ */
+function AvailabilityTab({ all, onNew }: { all: Reservation[]; onNew: (vehicle: string, day: string, end: string) => void }) {
+  const [from, setFrom] = useState(todayCR());
+  const [to, setTo] = useState(addDays(todayCR(), 2));
+  return (
+    <div className={card}>
+      <div className="flex flex-wrap items-end gap-3">
+        <div><label className={labelCls}>Desde</label><input type="date" className={input} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div><label className={labelCls}>Hasta</label><input type="date" className={input} value={to} onChange={(e) => setTo(e.target.value)} /></div>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {fleet.map((v) => {
+          const hits = all.filter((r) => r.vehicle === v.slug && overlaps(r, from, to));
+          const free = hits.length === 0;
           return (
-            <div key={l.id} className="rounded-2xl bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-forest">{l.name || 'Sin nombre'}</div>
-                  <div className="text-sm text-gray-600">
-                    {l.phone}
-                    {l.vehicle && ` · ${l.vehicle}`}
-                    {l.pickup && ` · ${l.pickup} → ${l.dropoff || '?'}`}
-                    {d > 0 && ` (${d} día${d === 1 ? '' : 's'})`}
-                    {l.place && ` · ${l.place}`}
-                  </div>
-                </div>
-                <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', st.color)}>{st.label}</span>
+            <div key={v.slug} className={cn('rounded-xl border p-3', free ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50')}>
+              <div className="flex items-center justify-between">
+                <b className="text-forest">{v.name}</b>
+                <span className={cn('text-xs font-semibold', free ? 'text-emerald-700' : 'text-rose-700')}>{free ? 'Disponible' : 'Ocupado'}</span>
               </div>
-              {l.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{l.notes}</p>}
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                {l.phone && (
-                  <a href={waLink(l.phone)} target="_blank" rel="noreferrer" className="rounded-lg bg-[#25D366] px-3 py-1.5 font-medium text-white">
-                    WhatsApp
-                  </a>
-                )}
-                <select
-                  className="rounded-lg border border-forest/20 px-2 py-1.5"
-                  value={l.status}
-                  onChange={(e) => setLeads((ls) => ls.map((x) => (x.id === l.id ? { ...x, status: e.target.value as Status } : x)))}
-                >
-                  {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                </select>
-                <button type="button" onClick={() => { setEditing(l.id); setForm({ ...emptyLead(), ...l }); }} className="rounded-lg border border-forest/20 px-3 py-1.5">
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.confirm('¿Borrar este cliente?') && setLeads((ls) => ls.filter((x) => x.id !== l.id))}
-                  className="rounded-lg border border-rose-200 px-3 py-1.5 text-rose-700"
-                >
-                  Borrar
-                </button>
-                <span className="ml-auto self-center text-gray-400">{new Date(l.createdAt).toLocaleDateString('es-CR')}</span>
-              </div>
+              <div className="text-xs text-gray-600">{v.passengers} pasajeros · {formatCRC(v.pricePerDayCRC)}/día</div>
+              {hits.map((r) => (
+                <div key={r.id} className="mt-1 text-xs text-rose-700">{r.kind === 'bloqueo' ? 'Bloqueado' : r.customer || 'Reserva'}: {r.start} → {r.end}</div>
+              ))}
+              {free && (
+                <button type="button" onClick={() => onNew(v.slug, from, to)} className="mt-2 text-xs font-medium text-forest underline">Reservar estas fechas</button>
+              )}
             </div>
           );
         })}
@@ -402,106 +368,189 @@ function LeadsTab() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Quick replies tab                                                   */
+/* Reservations list                                                   */
 /* ------------------------------------------------------------------ */
-const sevenSeaters = (unit: string) =>
-  fleet
-    .filter((v) => v.passengers >= 7)
-    .sort((a, b) => b.pricePerDayCRC - a.pricePerDayCRC)
-    .map((v) => `• ${v.name}${v.drive === '4x4' ? ' 4x4' : ''}: ${formatCRC(v.pricePerDayCRC)}/${unit}`)
-    .join('\n');
+function ListTab({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reservation) => void }) {
+  const [q, setQ] = useState('');
+  const [scope, setScope] = useState<'proximas' | 'pasadas' | 'todas'>('proximas');
+  const today = todayCR();
+  const rows = useMemo(() => {
+    const term = q.toLowerCase();
+    return all
+      .filter((r) => (scope === 'todas' ? true : scope === 'proximas' ? r.end >= today : r.end < today))
+      .filter((r) => !term || `${r.customer} ${r.phone} ${vehicleName(r.vehicle)} ${r.place} ${r.notes}`.toLowerCase().includes(term))
+      .sort((a, b) => (scope === 'pasadas' ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start)));
+  }, [all, q, scope, today]);
 
-const REPLIES: { title: string; es: string; en: string }[] = [
-  {
-    title: 'Primer contacto',
-    es: `Hola, ¡gracias por escribir a Sloth Rent a Car! 🦥🍃 ¿Qué tipo de vehículo le interesa y para cuántas personas? ¿Tiene alguna fecha en mente? ¿Necesita que se lo entreguemos en algún lugar?`,
-    en: `Hi, thanks for contacting Sloth Rent a Car! 🦥🍃 What type of vehicle are you interested in, and for how many people? Do you have a date in mind? Do you need the vehicle delivered somewhere?`,
-  },
-  {
-    title: 'Requisitos',
-    es: `Requisitos para alquilar 🦥🍃
-• Edad mínima ${MIN_AGE} años
-• Licencia de conducir vigente con al menos ${MIN_LICENSE_YEARS} años de antigüedad
-• Tarjeta de crédito física a nombre del conductor para el depósito
-• Adelanto del ${ADVANCE_PERCENT}% para reservar`,
-    en: `Rental requirements 🦥🍃
-• Minimum age ${MIN_AGE}
-• Valid driver's license held for at least ${MIN_LICENSE_YEARS} years
-• Physical credit card in the driver's name for the deposit
-• ${ADVANCE_PERCENT}% advance to reserve`,
-  },
-  {
-    title: 'Sin tarjeta de crédito',
-    es: `¡No hay problema! 🦥🍃 Si no tiene tarjeta de crédito, la garantía se puede dejar en efectivo. ¿Tiene alguna fecha en mente? ¿Necesita que se lo entreguemos en algún lugar?`,
-    en: `No problem! 🦥🍃 If you don't have a credit card, the guarantee can be paid in cash. Do you have a date in mind? Do you need the vehicle delivered somewhere?`,
-  },
-  {
-    title: 'Vehículos de 7 pasajeros',
-    es: `Para 7 pasajeros tenemos 🦥🍃
-${sevenSeaters('día')}
-¿Tiene alguna fecha en mente? ¿Necesita que se lo entreguemos en algún lugar?`,
-    en: `For 7 passengers we have 🦥🍃
-${sevenSeaters('day')}
-Do you have a date in mind? Do you need the vehicle delivered somewhere?`,
-  },
-  {
-    title: 'Menor de 25 años',
-    es: `¡Gracias por su interés! 🦥🍃 Lamentablemente la edad mínima para alquilar es de ${MIN_AGE} años, así que por ahora no podemos ayudarle. ¡Esperamos poder atenderle en otra ocasión!`,
-    en: `Thanks for your interest! 🦥🍃 Unfortunately the minimum rental age is ${MIN_AGE}, so we can't help this time. We hope to serve you in the future!`,
-  },
-  {
-    title: 'Sin disponibilidad',
-    es: `¡Gracias por escribirnos! 🦥🍃 Para esas fechas no tenemos vehículos disponibles. ¿Tiene alguna otra fecha en mente?`,
-    en: `Thanks for reaching out! 🦥🍃 We don't have vehicles available for those dates. Do you have another date in mind?`,
-  },
-  {
-    title: 'Ubicación',
-    es: `Estamos en ${LOCATION}. 🦥🍃 ¿Necesita que se lo entreguemos en algún lugar?`,
-    en: `We're located in Turrialba, Route 10, in front of IET college, Plaza Nuri. 🦥🍃 Do you need the vehicle delivered somewhere?`,
-  },
-];
+  const badge = (r: Reservation) =>
+    r.kind === 'bloqueo'
+      ? ['Bloqueo', 'bg-gray-200 text-gray-700']
+      : r.status === 'confirmada'
+        ? ['Confirmada', 'bg-emerald-100 text-emerald-800']
+        : r.status === 'cancelada'
+          ? ['Cancelada', 'bg-rose-100 text-rose-800']
+          : ['Pendiente', 'bg-amber-100 text-amber-800'];
 
-function RepliesTab() {
   return (
-    <div className="space-y-6">
-      {REPLIES.map((r) => (
-        <div key={r.title}>
-          <h3 className="mb-2 font-heading font-semibold text-forest">{r.title}</h3>
-          <div className="grid gap-3 md:grid-cols-2">
-            <CopyBlock title="Español" text={r.es} />
-            <CopyBlock title="English" text={r.en} />
-          </div>
-        </div>
-      ))}
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <input className={cn(input, 'max-w-xs')} placeholder="Buscar cliente, teléfono, vehículo…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className={cn(input, 'w-auto')} value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
+          <option value="proximas">Actuales y próximas</option>
+          <option value="pasadas">Pasadas</option>
+          <option value="todas">Todas</option>
+        </select>
+      </div>
+      <div className="overflow-x-auto rounded-2xl bg-white shadow-sm">
+        <table className="w-full text-sm">
+          <thead className="bg-sand-light text-left text-xs text-forest-muted">
+            <tr>
+              <th className="p-3">Fechas</th><th className="p-3">Vehículo</th><th className="p-3">Cliente</th><th className="p-3">Entrega</th>
+              <th className="p-3 text-right">Total</th><th className="p-3 text-right">Adelanto</th><th className="p-3">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const [txt, cls] = badge(r);
+              return (
+                <tr key={r.id} onClick={() => onOpen(r)} className="cursor-pointer border-t border-forest/5 hover:bg-cream">
+                  <td className="whitespace-nowrap p-3">{r.start} → {r.end}<div className="text-xs text-gray-500">{rentalDays(r.start, r.end)} días</div></td>
+                  <td className="p-3">{vehicleName(r.vehicle)}</td>
+                  <td className="p-3">{r.customer || '—'}<div className="text-xs text-gray-500">{r.phone}</div></td>
+                  <td className="p-3">{r.place || '—'}</td>
+                  <td className="p-3 text-right">{r.total ? formatCRC(r.total) : '—'}</td>
+                  <td className="p-3 text-right">{r.advance ? formatCRC(r.advance) : '—'}</td>
+                  <td className="p-3"><span className={cn('rounded-full px-2 py-0.5 text-xs', cls)}>{txt}</span></td>
+                </tr>
+              );
+            })}
+            {rows.length === 0 && (
+              <tr><td colSpan={7} className="p-6 text-center text-gray-500">No hay reservas.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Fleet tab                                                           */
+/* Statistics                                                          */
 /* ------------------------------------------------------------------ */
-function FleetTab({ rate }: { rate: number | null }) {
+type Period = 'semana' | 'mes' | 'año';
+
+function periodRange(period: Period, offset: number): { from: string; to: string; label: string } {
+  const t = parse(todayCR());
+  if (period === 'semana') {
+    const monday = new Date(t);
+    monday.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7) + offset * 7);
+    const from = toISO(monday);
+    const to = addDays(from, 6);
+    const fmt = (s: string) => parse(s).toLocaleDateString('es-CR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return { from, to, label: `Semana ${fmt(from)} – ${fmt(to)}` };
+  }
+  if (period === 'mes') {
+    const d = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + offset, 1));
+    const days = monthDays(d.getUTCFullYear(), d.getUTCMonth());
+    return { from: days[0], to: days[days.length - 1], label: `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` };
+  }
+  const y = t.getUTCFullYear() + offset;
+  return { from: `${y}-01-01`, to: `${y}-12-31`, label: String(y) };
+}
+
+function StatsTab({ all }: { all: Reservation[] }) {
+  const [period, setPeriod] = useState<Period>('mes');
+  const [offset, setOffset] = useState(0);
+  const { from, to, label } = periodRange(period, offset);
+  const totalDays = rentalDays(from, to) + 1;
+
+  const rentals = all.filter(isRental);
+  // Rentals that start in the period (count + income attributed to pickup date)
+  const started = rentals.filter((r) => r.start >= from && r.start <= to);
+  const confirmed = started.filter((r) => r.status === 'confirmada');
+  const income = started.reduce((s, r) => s + (r.total || 0), 0);
+  const incomeConfirmed = confirmed.reduce((s, r) => s + (r.total || 0), 0);
+  const cancelled = all.filter((r) => r.kind === 'reserva' && r.status === 'cancelada' && r.start >= from && r.start <= to).length;
+  const rentedDays = rentals.reduce((s, r) => s + overlapDays(r.start, r.end, from, to), 0);
+  const occupancy = rentedDays / (fleet.length * totalDays);
+
+  const perVehicle = fleet.map((v) => {
+    const vr = rentals.filter((r) => r.vehicle === v.slug);
+    const days = vr.reduce((s, r) => s + overlapDays(r.start, r.end, from, to), 0);
+    const st = vr.filter((r) => r.start >= from && r.start <= to);
+    return { v, count: st.length, days, income: st.reduce((s, r) => s + (r.total || 0), 0), occ: days / totalDays };
+  });
+
+  // Monthly bars for the selected year (only in year view)
+  const year = Number(from.slice(0, 4));
+  const monthly = MONTHS.map((m, i) => {
+    const mf = toISO(new Date(Date.UTC(year, i, 1)));
+    const mt = toISO(new Date(Date.UTC(year, i + 1, 0)));
+    const st = rentals.filter((r) => r.start >= mf && r.start <= mt);
+    return { m: m.slice(0, 3), count: st.length, income: st.reduce((s, r) => s + (r.total || 0), 0) };
+  });
+  const maxIncome = Math.max(1, ...monthly.map((x) => x.income));
+
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {fleet.map((v) => (
-        <div key={v.slug} className="overflow-hidden rounded-2xl bg-white shadow-sm">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={v.image} alt={v.name} className="h-36 w-full object-cover" />
-          <div className="p-4 text-sm">
-            <div className="flex items-center justify-between">
-              <b className="text-forest">{v.name} {v.year}</b>
-              {v.note && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Disponibilidad limitada</span>}
-            </div>
-            <div className="mt-1 text-gray-600">
-              {v.type} · {v.drive} · {v.passengers} pasajeros · automático
-            </div>
-            <div className="mt-2 text-lg font-semibold text-forest">
-              {formatCRC(v.pricePerDayCRC)}<span className="text-sm font-normal text-gray-500">/día</span>
-              {rate && <span className="ml-2 text-sm font-normal text-gray-500">≈ ${(v.pricePerDayCRC / rate).toFixed(0)}</span>}
-            </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex rounded-xl bg-white p-1 shadow-sm">
+          {(['semana', 'mes', 'año'] as const).map((p) => (
+            <button key={p} type="button" onClick={() => { setPeriod(p); setOffset(0); }} className={cn('rounded-lg px-3 py-1.5 text-sm capitalize', period === p ? 'bg-forest text-white' : 'text-forest')}>
+              {p}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => setOffset((o) => o - 1)} className="rounded-lg border border-forest/20 bg-white px-3 py-1.5">‹</button>
+        <span className="min-w-44 text-center font-heading font-semibold text-forest">{label}</span>
+        <button type="button" onClick={() => setOffset((o) => o + 1)} className="rounded-lg border border-forest/20 bg-white px-3 py-1.5">›</button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat title="Alquileres" value={String(started.length)} sub={`${confirmed.length} confirmados · ${cancelled} cancelados`} />
+        <Stat title="Días alquilados" value={String(rentedDays)} sub={`de ${fleet.length * totalDays} días-vehículo`} />
+        <Stat title="Ocupación" value={`${Math.round(occupancy * 100)}%`} />
+        <Stat title="Ingresos" value={formatCRC(income)} sub={`Confirmados: ${formatCRC(incomeConfirmed)}`} />
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl bg-white shadow-sm">
+        <table className="w-full text-sm">
+          <thead className="bg-sand-light text-left text-xs text-forest-muted">
+            <tr><th className="p-3">Vehículo</th><th className="p-3 text-right">Alquileres</th><th className="p-3 text-right">Días</th><th className="p-3">Ocupación</th><th className="p-3 text-right">Ingresos</th></tr>
+          </thead>
+          <tbody>
+            {perVehicle.map(({ v, count, days, income: inc, occ }) => (
+              <tr key={v.slug} className="border-t border-forest/5">
+                <td className="p-3 font-medium text-forest">{v.name}</td>
+                <td className="p-3 text-right">{count}</td>
+                <td className="p-3 text-right">{days}</td>
+                <td className="p-3">
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 w-24 overflow-hidden rounded-full bg-forest/10"><div className="h-full bg-forest" style={{ width: `${Math.min(100, occ * 100)}%` }} /></div>
+                    <span className="text-xs">{Math.round(occ * 100)}%</span>
+                  </div>
+                </td>
+                <td className="p-3 text-right">{formatCRC(inc)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {period === 'año' && (
+        <div className={card}>
+          <h3 className="mb-3 font-heading font-semibold text-forest">Ingresos por mes</h3>
+          <div className="flex h-40 items-end gap-2">
+            {monthly.map((x) => (
+              <div key={x.m} className="flex flex-1 flex-col items-center gap-1" title={`${x.count} alquileres · ${formatCRC(x.income)}`}>
+                <div className="w-full rounded-t bg-forest" style={{ height: `${(x.income / maxIncome) * 120}px` }} />
+                <span className="text-[10px] text-forest-muted">{x.m}</span>
+              </div>
+            ))}
           </div>
         </div>
-      ))}
+      )}
+      <p className="text-xs text-forest-muted">Los alquileres e ingresos se cuentan por fecha de retiro. Los días alquilados y la ocupación cuentan solo los días dentro del periodo. No incluye canceladas ni bloqueos.</p>
     </div>
   );
 }
@@ -510,46 +559,103 @@ function FleetTab({ rate }: { rate: number | null }) {
 /* Shell                                                               */
 /* ------------------------------------------------------------------ */
 const TABS = [
-  { id: 'quote', label: 'Cotizar' },
-  { id: 'leads', label: 'Clientes' },
-  { id: 'replies', label: 'Respuestas' },
-  { id: 'fleet', label: 'Flota' },
+  { id: 'calendario', label: 'Calendario' },
+  { id: 'disponibilidad', label: 'Disponibilidad' },
+  { id: 'reservas', label: 'Reservas' },
+  { id: 'estadisticas', label: 'Estadísticas' },
 ] as const;
 
 export default function AdminPanel() {
-  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('quote');
-  const rate = useRate();
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('calendario');
+  const [all, setAll] = useState<Reservation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [draft, setDraft] = useState<Draft | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(API, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+      setAll(data.reservations);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudieron cargar las reservas.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch from the server
+    load();
+    const t = setInterval(load, 60_000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const openNew = (vehicle?: string, start?: string, end?: string) => {
+    const d = newDraft(vehicle, start);
+    if (end && end >= d.start) {
+      const days = rentalDays(d.start, end);
+      d.end = end;
+      d.total = priceOf(d.vehicle) * days;
+      d.advance = Math.round(d.total / 2);
+    }
+    setDraft(d);
+  };
 
   return (
     <div className="min-h-screen bg-cream">
       <header className="bg-forest-dark text-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 py-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-4 py-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/LOGOSLOTH.png" alt="" className="h-9 w-9 rounded-full bg-white object-contain" />
-          <h1 className="font-heading text-xl font-bold">Panel Sloth Rent a Car</h1>
-          <nav className="ml-auto flex gap-1 rounded-xl bg-white/10 p-1">
+          <h1 className="font-heading text-xl font-bold">Panel privado · Sloth Rent a Car</h1>
+          <nav className="flex gap-1 rounded-xl bg-white/10 p-1">
             {TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={cn(
-                  'rounded-lg px-3 py-1.5 text-sm font-medium transition',
-                  tab === t.id ? 'bg-amber text-forest-dark' : 'text-white/80 hover:text-white',
-                )}
+                className={cn('rounded-lg px-3 py-1.5 text-sm font-medium transition', tab === t.id ? 'bg-amber text-forest-dark' : 'text-white/80 hover:text-white')}
               >
                 {t.label}
               </button>
             ))}
           </nav>
+          <button type="button" onClick={() => openNew()} className="ml-auto rounded-lg bg-amber px-4 py-2 text-sm font-semibold text-forest-dark hover:bg-amber-light">
+            + Nueva reserva
+          </button>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        {tab === 'quote' && <QuoteTab rate={rate} />}
-        {tab === 'leads' && <LeadsTab />}
-        {tab === 'replies' && <RepliesTab />}
-        {tab === 'fleet' && <FleetTab rate={rate} />}
+
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+        {error && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">⚠️ {error}</p>}
+        {loading ? (
+          <p className="text-sm text-forest-muted">Cargando…</p>
+        ) : (
+          <>
+            <TodaySummary all={all} onOpen={(r) => setDraft(r)} />
+            {tab === 'calendario' && <CalendarTab all={all} onNew={(v, d) => openNew(v, d)} onOpen={(r) => setDraft(r)} />}
+            {tab === 'disponibilidad' && <AvailabilityTab all={all} onNew={(v, d, e) => openNew(v, d, e)} />}
+            {tab === 'reservas' && <ListTab all={all} onOpen={(r) => setDraft(r)} />}
+            {tab === 'estadisticas' && <StatsTab all={all} />}
+          </>
+        )}
       </main>
+
+      {draft && (
+        <ReservationForm
+          key={draft.id ?? 'new'}
+          draft={draft}
+          all={all}
+          onClose={() => setDraft(null)}
+          onSaved={() => {
+            setDraft(null);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }
