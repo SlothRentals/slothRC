@@ -1,4 +1,4 @@
-import { isPanelAuthorized } from '@/lib/panel/auth';
+import { isRequestAuthorized } from '@/lib/panel/auth';
 import { deleteReservation, listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/fleet';
@@ -21,7 +21,7 @@ function fail(e: unknown) {
 }
 
 export async function GET(req: Request) {
-  if (!isPanelAuthorized(req.headers.get('authorization'))) return unauthorized();
+  if (!(await isRequestAuthorized(req))) return unauthorized();
   try {
     return Response.json({ reservations: await listReservations() }, { headers: noStore });
   } catch (e) {
@@ -30,7 +30,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!isPanelAuthorized(req.headers.get('authorization'))) return unauthorized();
+  if (!(await isRequestAuthorized(req))) return unauthorized();
   let body: Partial<Reservation> & { sendEmail?: boolean };
   try {
     body = await req.json();
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  if (!isPanelAuthorized(req.headers.get('authorization'))) return unauthorized();
+  if (!(await isRequestAuthorized(req))) return unauthorized();
   const id = new URL(req.url).searchParams.get('id');
   if (!id) return Response.json({ error: 'Falta id' }, { status: 400, headers: noStore });
   try {

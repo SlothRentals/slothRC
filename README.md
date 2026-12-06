@@ -48,7 +48,7 @@ El tipo de cambio se obtiene de la API de Hacienda a través de `app/api/exchang
 
 ## Panel privado (`/panel`)
 
-Panel solo para los dueños en `https://slothrentacar.com/panel`, protegido con usuario y contraseña (HTTP Basic Auth). No cambia nada de la página pública.
+Panel solo para los dueños en `https://slothrentacar.com/panel`, protegido con contraseña: se entra en `/panel/login`, y la opción "Recordarme en este dispositivo" mantiene la sesión 90 días (cookie firmada; cambiar `PANEL_PASSWORD` cierra todas las sesiones). Basic Auth sigue funcionando como respaldo. No cambia nada de la página pública.
 
 Variables de entorno (Vercel → Settings → Environment Variables):
 

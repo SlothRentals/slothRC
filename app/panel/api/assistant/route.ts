@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { isPanelAuthorized } from '@/lib/panel/auth';
+import { isRequestAuthorized } from '@/lib/panel/auth';
 import { listReservations } from '@/lib/panel/store';
 import { fleet } from '@/lib/fleet';
 import { addDays, todayCR } from '@/lib/panel/dates';
@@ -34,7 +34,7 @@ function dataSnapshot(reservations: Awaited<ReturnType<typeof listReservations>>
 }
 
 export async function POST(req: Request) {
-  if (!isPanelAuthorized(req.headers.get('authorization'))) {
+  if (!(await isRequestAuthorized(req))) {
     return Response.json({ error: 'No autorizado' }, { status: 401, headers: noStore });
   }
   if (!process.env.ANTHROPIC_API_KEY) {

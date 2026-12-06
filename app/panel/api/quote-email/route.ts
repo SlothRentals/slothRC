@@ -1,11 +1,11 @@
-import { isPanelAuthorized } from '@/lib/panel/auth';
+import { isRequestAuthorized } from '@/lib/panel/auth';
 import { quoteEmail, sendEmail } from '@/lib/panel/email';
 
 export const dynamic = 'force-dynamic';
 const noStore = { 'Cache-Control': 'no-store' };
 
 export async function POST(req: Request) {
-  if (!isPanelAuthorized(req.headers.get('authorization'))) {
+  if (!(await isRequestAuthorized(req))) {
     return Response.json({ error: 'No autorizado' }, { status: 401, headers: noStore });
   }
   const body = (await req.json().catch(() => null)) as {

@@ -943,6 +943,10 @@ export default function AdminPanel() {
   const load = useCallback(async () => {
     try {
       const res = await fetch(API, { cache: 'no-store' });
+      if (res.status === 401) {
+        window.location.replace('/panel/login');
+        return;
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
       setAll(data.reservations);
@@ -960,6 +964,11 @@ export default function AdminPanel() {
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, [load]);
+
+  const logout = async () => {
+    await fetch('/panel/api/logout', { method: 'POST' }).catch(() => {});
+    window.location.replace('/panel/login');
+  };
 
   const openNew = (vehicle?: string, start?: string, end?: string) => {
     const d = newDraft(vehicle, start);
@@ -1000,6 +1009,7 @@ export default function AdminPanel() {
             + Nueva reserva
           </button>
           <button type="button" onClick={load} aria-label="Actualizar" className="ml-auto flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-lg md:hidden">↻</button>
+          <button type="button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión" className="flex h-9 shrink-0 items-center justify-center rounded-full bg-white/10 px-3 text-xs font-medium text-white/80 hover:text-white md:text-sm">Salir</button>
         </div>
       </header>
 
