@@ -46,6 +46,28 @@ El tipo de cambio se obtiene de la API de Hacienda a través de `app/api/exchang
 
 ---
 
+## Panel privado (`/panel`)
+
+Panel solo para los dueños en `https://slothrentacar.com/panel`, protegido con usuario y contraseña (HTTP Basic Auth). No cambia nada de la página pública.
+
+Variables de entorno (Vercel → Settings → Environment Variables):
+
+| Variable | Descripción |
+|---|---|
+| `PANEL_PASSWORD` | Contraseña del panel (obligatoria; sin ella el panel queda bloqueado) |
+| `PANEL_USER` | Usuario (opcional, por defecto `admin`) |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Base de datos Upstash Redis donde se guardan las reservas (Vercel → Storage → Upstash Redis las crea solas). También acepta `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`. En desarrollo local, sin estas variables, se guarda en `.data/panel.json`. |
+
+Secciones:
+
+- **Resumen de hoy**: vehículos disponibles y ocupados hoy, entregas y devoluciones de los próximos 7 días.
+- **Calendario**: mes completo, una fila por vehículo; verde = confirmada, amarillo = pendiente, gris = bloqueado (taller / uso propio). Clic en un día libre para reservar, clic en una reserva para editarla.
+- **Disponibilidad**: elegir un rango de fechas y ver qué vehículos están libres u ocupados.
+- **Reservas**: lista con búsqueda (cliente, teléfono, vehículo), fechas, entrega, total, adelanto y estado.
+- **Estadísticas**: por semana, mes o año: cantidad de alquileres, días alquilados, ocupación, ingresos y detalle por vehículo; en vista anual, ingresos por mes.
+
+---
+
 ## Estructura del proyecto
 
 ```

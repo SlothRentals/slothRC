@@ -1,0 +1,20 @@
+export type ReservationKind = 'reserva' | 'bloqueo';
+export type ReservationStatus = 'pendiente' | 'confirmada' | 'cancelada';
+
+export interface Reservation {
+  id: string;
+  vehicle: string; // fleet slug
+  kind: ReservationKind; // bloqueo = taller / uso propio / no disponible
+  status: ReservationStatus;
+  start: string; // YYYY-MM-DD (pickup)
+  end: string; // YYYY-MM-DD (return)
+  customer: string;
+  phone: string;
+  place: string;
+  total: number; // CRC
+  advance: number; // CRC
+  guarantee: '' | 'tarjeta' | 'efectivo';
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
