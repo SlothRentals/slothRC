@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { fleet } from '@/lib/fleet';
 import { cn, formatCRC } from '@/lib/utils';
 import type { Reservation } from '@/lib/panel/types';
@@ -81,6 +81,7 @@ function ReservationForm({
 }) {
   const [f, setF] = useState<Draft>(draft);
   const [sendEmail, setSendEmail] = useState(!draft.id);
+  const [sendForm, setSendForm] = useState(!draft.checkin && !draft.formSentAt);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
@@ -96,7 +97,7 @@ function ReservationForm({
 
   const showPreview = async () => {
     setError('');
-    const res = await fetch('/panel/api/email-preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+    const res = await fetch('/panel/api/email-preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...f, sendForm }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return setError(data.error || 'No se pudo generar la vista previa.');
     setPreview(data);
@@ -112,11 +113,12 @@ function ReservationForm({
     setBusy(true);
     setError('');
     const wantsEmail = sendEmail && Boolean(f.email) && f.kind === 'reserva';
-    const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...f, sendEmail: wantsEmail }) });
+    const wantsForm = sendForm && f.kind === 'reserva' && f.status === 'confirmada' && !f.checkin;
+    const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...f, sendEmail: wantsEmail, sendForm: wantsForm }) });
     setBusy(false);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return setError(data.error || 'No se pudo guardar.');
-    if (!wantsEmail) return onSaved('Reserva guardada.');
+    if (!wantsEmail) return onSaved(wantsForm ? 'Reserva guardada. Ábrela para copiar o enviar por WhatsApp el enlace del formulario.' : 'Reserva guardada.');
     onSaved(data.emailStatus === 'sent' ? `Reserva guardada y correo enviado a ${f.email}.` : `Reserva guardada, pero el correo no se envió: ${data.emailStatus}`);
   };
 
@@ -232,6 +234,7 @@ function ReservationForm({
               <button type="button" onClick={showPreview} className="ml-auto rounded-lg border border-forest px-3 py-2 text-sm font-semibold text-forest">👁️ Ver correo</button>
             </div>
           )}
+          {!bloqueo && <GuestRegistration f={f} sendForm={sendForm} setSendForm={setSendForm} />}
         </div>
 
         {error && <p className="mt-3 text-sm text-rose-700">{error}</p>}
@@ -262,6 +265,87 @@ function ReservationForm({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+const DOC_LABELS: Record<string, string> = { doc: 'Cédula / pasaporte', license: 'Licencia', receipt: 'Comprobante de pago' };
+
+function GuestRegistration({ f, sendForm, setSendForm }: { f: Draft; sendForm: boolean; setSendForm: (v: boolean) => void }) {
+  const [copied, setCopied] = useState(false);
+  const link = f.formToken ? `${window.location.origin}/registro/${f.formToken}` : '';
+  const c = f.checkin;
+  const files = Object.entries(f.guestFiles ?? {}).filter(([, p]) => p) as [string, string][];
+
+  if (c) {
+    const rows: [string, string][] = [
+      ['Nombre', c.fullName],
+      [c.docType === 'pasaporte' ? 'Pasaporte' : c.docType === 'dimex' ? 'DIMEX' : 'Cédula', c.docNumber],
+      ['Nacionalidad', c.nationality],
+      ['Nacimiento', c.birthDate],
+      ['Teléfono', c.phone],
+      ['Correo', c.email],
+      ['Hotel / dirección', c.address],
+      ['Licencia', `${c.licenseNumber}${c.licenseCountry ? ` (${c.licenseCountry})` : ''} · vence ${c.licenseExpiry}`],
+      ['Vuelo', c.flight],
+      ['Comentarios', c.comments],
+      ['Firma', c.signature],
+    ];
+    return (
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+        <p className="text-sm font-semibold text-emerald-800">📝 Registro recibido ✅ <span className="font-normal text-emerald-700">· {new Date(c.submittedAt).toLocaleString('es-CR', { dateStyle: 'medium', timeStyle: 'short' })}</span></p>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          {rows.filter(([, v]) => v).map(([k, v]) => (
+            <Fragment key={k}><dt className="text-forest-muted">{k}</dt><dd className="break-words font-medium">{v}</dd></Fragment>
+          ))}
+        </dl>
+        {files.length > 0 && (
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {files.map(([kind, path]) => {
+              const url = `/panel/api/files?path=${encodeURIComponent(path)}`;
+              return (
+                <a key={kind} href={url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-emerald-200 bg-white text-center text-xs">
+                  {path.endsWith('.pdf') ? (
+                    <div className="flex h-20 items-center justify-center text-3xl">📄</div>
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={url} alt={DOC_LABELS[kind]} className="h-20 w-full object-cover" />
+                  )}
+                  <div className="truncate px-1 py-1">{DOC_LABELS[kind]}</div>
+                </a>
+              );
+            })}
+          </div>
+        )}
+        {link && <button type="button" onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); }} className="mt-2 text-xs text-forest underline">{copied ? 'Enlace copiado' : 'Copiar enlace del formulario (para que lo edite)'}</button>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2 rounded-xl bg-cream p-3">
+      <p className="text-sm font-semibold text-forest-dark">📝 Formulario de registro del cliente</p>
+      {f.status !== 'confirmada' ? (
+        <p className="text-xs text-forest-muted">Se activa cuando la reserva esté <b>Confirmada</b>. El cliente llena sus datos y sube su cédula y licencia.</p>
+      ) : (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={sendForm} onChange={(e) => setSendForm(e.target.checked)} />
+          <span>Incluir el formulario de registro en el correo{f.formSentAt ? ` (ya se envió el ${new Date(f.formSentAt).toLocaleDateString('es-CR')})` : ''}</span>
+        </label>
+      )}
+      {link && (
+        <div className="flex gap-2">
+          <button type="button" onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); }} className="flex-1 rounded-lg border border-forest px-3 py-2 text-sm font-semibold text-forest">{copied ? '✓ Copiado' : '🔗 Copiar enlace'}</button>
+          {f.phone && (
+            <a
+              href={`https://wa.me/${f.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`${f.lang === 'en' ? `Hi ${f.customer.split(' ')[0]}! 🦥🍃 Please complete your booking registration here: ${link}` : `¡Hola ${f.customer.split(' ')[0]}! 🦥🍃 Para agilizar la entrega, complete su registro aquí: ${link}`}`)}`}
+              target="_blank" rel="noreferrer"
+              className="flex-1 rounded-lg bg-[#25D366] px-3 py-2 text-center text-sm font-semibold text-white"
+            >Enviar por WhatsApp</a>
+          )}
+        </div>
+      )}
+      {link && <p className="text-xs text-forest-muted">Esperando que el cliente lo complete.</p>}
     </div>
   );
 }
@@ -563,7 +647,7 @@ function ListTab({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reservation)
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate font-semibold text-forest">{r.kind === 'bloqueo' ? 'Bloqueo' : r.customer || 'Sin nombre'}</div>
-                  <div className="text-sm text-gray-600">{vehicleName(r.vehicle)}</div>
+                  <div className="text-sm text-gray-600">{vehicleName(r.vehicle)}{r.checkin ? ' · 📝 Registro ✅' : r.formToken ? ' · 📝 Registro pendiente' : ''}</div>
                 </div>
                 <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs', cls)}>{txt}</span>
               </div>

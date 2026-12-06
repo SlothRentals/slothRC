@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 // Renders the guest confirmation email for a draft reservation (nothing is sent).
 export async function POST(req: Request) {
   if (!(await isRequestAuthorized(req))) return Response.json({ error: 'No autorizado' }, { status: 401 });
-  const body = (await req.json().catch(() => ({}))) as Partial<Reservation>;
+  const body = (await req.json().catch(() => ({}))) as Partial<Reservation> & { sendForm?: boolean };
   const r: Reservation = {
     id: body.id || 'NUEVA',
     vehicle: String(body.vehicle || ''),
@@ -32,6 +32,7 @@ export async function POST(req: Request) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.start) || !/^\d{4}-\d{2}-\d{2}$/.test(r.end)) {
     return Response.json({ error: 'Fechas inválidas' }, { status: 400 });
   }
-  const { subject, html } = reservationEmail(r);
+  const withForm = Boolean(body.sendForm) && r.status === 'confirmada' && !body.checkin;
+  const { subject, html } = reservationEmail(r, withForm ? '#registro' : undefined);
   return Response.json({ subject, html }, { headers: { 'Cache-Control': 'no-store' } });
 }

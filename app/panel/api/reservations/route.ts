@@ -1,5 +1,7 @@
 import { isRequestAuthorized } from '@/lib/panel/auth';
-import { deleteReservation, listReservations, saveReservation } from '@/lib/panel/store';
+import { deleteReservation, getReservation, listReservations, saveReservation } from '@/lib/panel/store';
+import { cleanupOldDocs, formUrl, newFormToken } from '@/lib/panel/registro';
+import { deleteDocs } from '@/lib/panel/files';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/fleet';
 import { emailConfigured, reservationEmail, sendEmail } from '@/lib/panel/email';
@@ -24,7 +26,9 @@ function fail(e: unknown) {
 export async function GET(req: Request) {
   if (!(await isRequestAuthorized(req))) return unauthorized();
   try {
-    return Response.json({ reservations: await listReservations() }, { headers: noStore });
+    const all = await listReservations();
+    await cleanupOldDocs(all);
+    return Response.json({ reservations: all }, { headers: noStore });
   } catch (e) {
     return fail(e);
   }
@@ -32,7 +36,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!(await isRequestAuthorized(req))) return unauthorized();
-  let body: Partial<Reservation> & { sendEmail?: boolean };
+  let body: Partial<Reservation> & { sendEmail?: boolean; sendForm?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -45,6 +49,7 @@ export async function POST(req: Request) {
     return Response.json({ error: 'Fechas inválidas' }, { status: 400, headers: noStore });
   }
   const now = new Date().toISOString();
+  const prev = body.id ? await getReservation(body.id).catch(() => null) : null;
   const r: Reservation = {
     id: body.id || crypto.randomUUID(),
     vehicle: body.vehicle,
@@ -65,7 +70,14 @@ export async function POST(req: Request) {
     notes: String(body.notes ?? '').slice(0, 2000),
     createdAt: body.createdAt || now,
     updatedAt: now,
+    // server-owned: never taken from the client
+    formToken: prev?.formToken,
+    formSentAt: prev?.formSentAt,
+    checkin: prev?.checkin,
+    guestFiles: prev?.guestFiles,
   };
+  const wantsForm = Boolean(body.sendForm) && r.kind === 'reserva' && r.status !== 'cancelada';
+  if (wantsForm && !r.formToken) r.formToken = newFormToken();
   try {
     await saveReservation(r);
   } catch (e) {
@@ -75,14 +87,19 @@ export async function POST(req: Request) {
   let emailStatus: 'sent' | 'skipped' | string = 'skipped';
   if (body.sendEmail && r.kind === 'reserva' && r.status !== 'cancelada' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email)) {
     try {
-      const { subject, html } = reservationEmail(r);
+      const link = wantsForm && r.formToken && !r.checkin ? formUrl(r.formToken) : undefined;
+      const { subject, html } = reservationEmail(r, link);
       await sendEmail({ to: r.email, subject, html });
       emailStatus = 'sent';
+      if (link) {
+        r.formSentAt = new Date().toISOString();
+        await saveReservation(r).catch(() => {});
+      }
     } catch (e) {
       emailStatus = e instanceof Error ? e.message : 'Error al enviar el correo';
     }
   }
-  return Response.json({ reservation: r, emailStatus, emailConfigured: emailConfigured() }, { headers: noStore });
+  return Response.json({ reservation: r, emailStatus, emailConfigured: emailConfigured(), formUrl: r.formToken ? formUrl(r.formToken) : null }, { headers: noStore });
 }
 
 export async function DELETE(req: Request) {
@@ -90,6 +107,8 @@ export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get('id');
   if (!id) return Response.json({ error: 'Falta id' }, { status: 400, headers: noStore });
   try {
+    const prev = await getReservation(id);
+    if (prev?.guestFiles) await deleteDocs(Object.values(prev.guestFiles).filter(Boolean) as string[]).catch(() => {});
     await deleteReservation(id);
     return Response.json({ ok: true }, { headers: noStore });
   } catch (e) {

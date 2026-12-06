@@ -52,7 +52,7 @@ const C = {
 const WHATSAPP = '50671896080';
 const MAPS = 'https://www.google.com/maps/search/?api=1&query=Plaza+Nuri+Turrialba+Costa+Rica';
 
-function siteUrl() {
+export function siteUrl() {
   const raw = process.env.SITE_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL || 'sloth-rc.vercel.app';
   return (raw.startsWith('http') ? raw : `https://${raw}`).replace(/\/$/, '');
 }
@@ -143,6 +143,9 @@ const T = {
     team: 'El equipo de Sloth Rent a Car',
     subjectConfirmed: 'Reserva confirmada',
     subjectPending: 'Solicitud de reserva recibida',
+    formTitle: 'Complete su registro antes del retiro 📝',
+    formText: 'Para que la entrega sea rápida, llene sus datos y suba una foto de su cédula o pasaporte y de su licencia. Toma unos 3 minutos desde el celular.',
+    formButton: 'Completar mi registro',
   },
   en: {
     hi: (n: string) => (n ? `Hi ${n}!` : 'Hi there!'),
@@ -179,6 +182,9 @@ const T = {
     team: 'The Sloth Rent a Car team',
     subjectConfirmed: 'Booking confirmed',
     subjectPending: 'Booking request received',
+    formTitle: 'Complete your registration before pickup 📝',
+    formText: 'To make pickup quick, fill in your details and upload a photo of your passport or ID and your driver’s license. It takes about 3 minutes from your phone.',
+    formButton: 'Complete my registration',
   },
 };
 
@@ -195,7 +201,7 @@ function list(items: string[], mark: string) {
   return items.map((i) => `<div style="font-size:14px;line-height:1.5;padding:3px 0">${mark}&nbsp; ${esc(i)}</div>`).join('');
 }
 
-export function reservationEmail(r: Reservation) {
+export function reservationEmail(r: Reservation, formLink?: string) {
   const lang: Lang = r.lang === 'en' ? 'en' : 'es';
   const t = T[lang];
   const v = fleet.find((f) => f.slug === r.vehicle);
@@ -259,6 +265,12 @@ ${dateCell(t.ret, r.end, returnTime, '0 6px 0 6px')}
 </tr></table>
 <div style="font-size:14px;color:#1f2a24;margin:12px 6px 0">📍 <strong>${t.place}:</strong> ${place}</div>
 </td></tr>
+${formLink ? `<tr><td style="padding:0 28px 24px">
+<div style="background:${C.forest};border-radius:16px;padding:20px 20px 18px;color:#ffffff">
+<div style="font-size:17px;font-weight:bold">${t.formTitle}</div>
+<p style="font-size:14px;line-height:1.55;color:#dfe9e3;margin:8px 0 14px">${t.formText}</p>
+${button(formLink, `${t.formButton} →`, C.amber, C.forest)}
+</div></td></tr>` : ''}
 ${payment}
 ${section(t.bring, list(t.bringList(r.guarantee !== 'efectivo'), '✔️'))}
 ${section(t.included, list(t.includedList, '🍃'))}
