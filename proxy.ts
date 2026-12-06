@@ -34,6 +34,8 @@ export async function proxy(request: NextRequest) {
     url.search = '';
     return noindex(NextResponse.redirect(url));
   }
+  // Guest registration form (private link sent by email/WhatsApp): no locale prefix.
+  if (pathname.startsWith('/registro/')) return noindex(NextResponse.next());
   return handler(request);
 }
 

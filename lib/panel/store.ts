@@ -51,6 +51,19 @@ export async function listReservations(): Promise<Reservation[]> {
   return Object.values(await readLocal());
 }
 
+export async function getReservation(id: string): Promise<Reservation | null> {
+  if (storageMode === 'redis') {
+    const raw = (await redis(['HGET', KEY, id])) as string | null;
+    return raw ? JSON.parse(raw) : null;
+  }
+  return (await readLocal())[id] ?? null;
+}
+
+export async function findByFormToken(token: string): Promise<Reservation | null> {
+  if (!token || token.length < 20) return null;
+  return (await listReservations()).find((r) => r.formToken === token) ?? null;
+}
+
 export async function saveReservation(r: Reservation): Promise<void> {
   if (storageMode === 'redis') {
     await redis(['HSET', KEY, r.id, JSON.stringify(r)]);
