@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fleet } from '@/lib/fleet';
 import { cn, formatCRC } from '@/lib/utils';
 import type { Reservation } from '@/lib/panel/types';
+import { buildQuotePdf, quoteTotals, type QuoteInput } from '@/lib/panel/quotePdf';
 import {
   MONTHS,
   WEEKDAYS,
@@ -26,11 +27,13 @@ const occupies = (r: Reservation, day: string) => active(r) && r.start <= day &&
 const overlaps = (r: Reservation, from: string, to: string) => active(r) && r.start <= to && from <= r.end;
 
 const input =
-  'w-full rounded-lg border border-forest/15 bg-white px-3 py-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-forest/20';
+  // 16px text on phones so iOS/Android don't zoom into fields
+  'w-full rounded-xl border border-forest/15 bg-white px-3 py-2.5 text-base outline-none focus:border-forest focus:ring-2 focus:ring-forest/20 sm:py-2 sm:text-sm';
 const labelCls = 'mb-1 block text-xs font-medium text-forest-muted';
-const card = 'rounded-2xl bg-white p-5 shadow-sm';
+const card = 'rounded-2xl bg-white p-4 shadow-sm sm:p-5';
 
-type Draft = Omit<Reservation, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string };
+type Draft = Omit<Reservation, 'id' | 'createdAt' | 'updatedAt' | 'email'> & { id?: string; createdAt?: string; email?: string };
+interface PanelConfig { email: boolean; ai: boolean; storage: string }
 
 function newDraft(vehicle = fleet[0].slug, start = todayCR()): Draft {
   const end = addDays(start, 2);
@@ -42,6 +45,7 @@ function newDraft(vehicle = fleet[0].slug, start = todayCR()): Draft {
     end,
     customer: '',
     phone: '',
+    email: '',
     place: '',
     total: priceOf(vehicle) * 2,
     advance: priceOf(vehicle),
@@ -62,15 +66,18 @@ function cellColor(r: Reservation): string {
 function ReservationForm({
   draft,
   all,
+  config,
   onClose,
   onSaved,
 }: {
   draft: Draft;
   all: Reservation[];
+  config: PanelConfig | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (msg?: string) => void;
 }) {
   const [f, setF] = useState<Draft>(draft);
+  const [sendEmail, setSendEmail] = useState(!draft.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -92,10 +99,13 @@ function ReservationForm({
       return;
     setBusy(true);
     setError('');
-    const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+    const wantsEmail = sendEmail && Boolean(f.email) && f.kind === 'reserva';
+    const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...f, sendEmail: wantsEmail }) });
     setBusy(false);
-    if (!res.ok) return setError((await res.json().catch(() => ({}))).error || 'No se pudo guardar.');
-    onSaved();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data.error || 'No se pudo guardar.');
+    if (!wantsEmail) return onSaved('Reserva guardada.');
+    onSaved(data.emailStatus === 'sent' ? `Reserva guardada y correo enviado a ${f.email}.` : `Reserva guardada, pero el correo no se envió: ${data.emailStatus}`);
   };
 
   const remove = async () => {
@@ -110,12 +120,13 @@ function ReservationForm({
   const bloqueo = f.kind === 'bloqueo';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={onClose}>
-      <div className="mt-8 w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/40 sm:items-start sm:overflow-y-auto sm:p-4" onClick={onClose}>
+      <div className="flex w-full max-w-lg flex-col bg-white shadow-xl sm:mt-8 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-forest/10 bg-white px-4 py-3 sm:rounded-t-2xl sm:px-5">
           <h3 className="font-heading text-lg font-semibold text-forest">{f.id ? 'Editar' : 'Nueva'} {bloqueo ? 'bloqueo' : 'reserva'}</h3>
-          <button type="button" onClick={onClose} className="text-2xl leading-none text-gray-400 hover:text-gray-700">×</button>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex h-10 w-10 items-center justify-center rounded-full text-2xl leading-none text-gray-500 hover:bg-cream">×</button>
         </div>
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
 
         <div className="mb-3 flex gap-2 text-sm">
           {(['reserva', 'bloqueo'] as const).map((k) => (
@@ -123,7 +134,7 @@ function ReservationForm({
               key={k}
               type="button"
               onClick={() => set('kind', k)}
-              className={cn('flex-1 rounded-lg border py-1.5', f.kind === k ? 'border-forest bg-forest text-white' : 'border-forest/20')}
+              className={cn('flex-1 rounded-xl border px-2 py-2.5', f.kind === k ? 'border-forest bg-forest text-white' : 'border-forest/20')}
             >
               {k === 'reserva' ? 'Reserva de cliente' : 'Bloqueo (taller / uso propio)'}
             </button>
@@ -162,6 +173,7 @@ function ReservationForm({
                 <div><label className={labelCls}>Cliente</label><input className={input} value={f.customer} onChange={(e) => set('customer', e.target.value)} /></div>
                 <div><label className={labelCls}>WhatsApp</label><input className={input} placeholder="+506 ..." value={f.phone} onChange={(e) => set('phone', e.target.value)} /></div>
               </div>
+              <div><label className={labelCls}>Correo del huésped</label><input type="email" className={input} placeholder="cliente@correo.com" value={f.email ?? ''} onChange={(e) => set('email', e.target.value)} /></div>
               <div><label className={labelCls}>Lugar de entrega</label><input className={input} placeholder="Turrialba, Aeropuerto SJO..." value={f.place} onChange={(e) => set('place', e.target.value)} /></div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -181,16 +193,31 @@ function ReservationForm({
             </>
           )}
           <div><label className={labelCls}>Notas</label><textarea rows={2} className={input} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></div>
+          {!bloqueo && (
+            <label className={cn('flex items-start gap-2 text-sm', !f.email && 'opacity-50')}>
+              <input type="checkbox" className="mt-1" checked={sendEmail} disabled={!f.email} onChange={(e) => setSendEmail(e.target.checked)} />
+              <span>
+                Enviar correo de confirmación al huésped al guardar
+                {config && !config.email && <span className="block text-xs text-rose-700">El correo aún no está configurado en Vercel (RESEND_API_KEY y EMAIL_FROM).</span>}
+              </span>
+            </label>
+          )}
         </div>
 
         {error && <p className="mt-3 text-sm text-rose-700">{error}</p>}
+        {f.phone && (
+          <a href={`https://wa.me/${f.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center rounded-xl bg-[#25D366] py-2.5 text-sm font-semibold text-white">
+            Abrir WhatsApp del cliente
+          </a>
+        )}
+        </div>
 
-        <div className="mt-4 flex gap-2">
-          <button type="button" disabled={busy} onClick={save} className="flex-1 rounded-lg bg-forest py-2 text-sm font-semibold text-white hover:bg-forest-light disabled:opacity-50">
+        <div className="sticky bottom-0 flex gap-2 border-t border-forest/10 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:rounded-b-2xl sm:px-5">
+          <button type="button" disabled={busy} onClick={save} className="flex-1 rounded-xl bg-forest py-3 text-base font-semibold text-white hover:bg-forest-light disabled:opacity-50 sm:py-2.5 sm:text-sm">
             {busy ? 'Guardando…' : 'Guardar'}
           </button>
           {f.id && (
-            <button type="button" disabled={busy} onClick={remove} className="rounded-lg border border-rose-200 px-3 text-sm text-rose-700">Borrar</button>
+            <button type="button" disabled={busy} onClick={remove} className="rounded-xl border border-rose-200 px-4 text-sm text-rose-700">Borrar</button>
           )}
         </div>
       </div>
@@ -198,9 +225,12 @@ function ReservationForm({
   );
 }
 
+const shortDate = (iso: string) =>
+  parse(iso).toLocaleDateString('es-CR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
 function UpcomingRow({ r, date, today, onOpen }: { r: Reservation; date: string; today: string; onOpen: (r: Reservation) => void }) {
   return (
-    <button type="button" onClick={() => onOpen(r)} className="flex w-full justify-between gap-2 py-1 text-left text-sm hover:text-forest">
+    <button type="button" onClick={() => onOpen(r)} className="flex w-full justify-between gap-2 py-2 text-left text-sm hover:text-forest">
       <span>{vehicleName(r.vehicle)} · {r.customer || '—'}</span>
       <span className="text-forest-muted">{date === today ? 'Hoy' : parse(date).toLocaleDateString('es-CR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</span>
     </button>
@@ -211,7 +241,7 @@ function Stat({ title, value, sub }: { title: string; value: string; sub?: strin
   return (
     <div className={card}>
       <div className="text-xs font-medium uppercase tracking-wide text-forest-muted">{title}</div>
-      <div className="mt-1 font-heading text-2xl font-bold text-forest">{value}</div>
+      <div className="mt-1 break-words font-heading text-xl font-bold text-forest sm:text-2xl">{value}</div>
       {sub && <div className="text-xs text-gray-500">{sub}</div>}
     </div>
   );
@@ -229,7 +259,7 @@ function TodaySummary({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reserva
   const returns = all.filter((r) => isRental(r) && r.end >= today && r.end <= week).sort((a, b) => a.end.localeCompare(b.end));
 
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid gap-3 sm:gap-4 md:grid-cols-3">
       <div className={card}>
         <h3 className="mb-2 font-heading font-semibold text-forest">Hoy</h3>
         <p className="text-sm"><b className="text-forest">{freeToday.length}</b> disponibles · <b>{busyToday.length}</b> ocupados</p>
@@ -256,37 +286,67 @@ function TodaySummary({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reserva
 /* ------------------------------------------------------------------ */
 /* Calendar                                                            */
 /* ------------------------------------------------------------------ */
+const shortName = (name: string) => name.replace(/^(Toyota|Suzuki|Hyundai)\s+/, '');
+
 function CalendarTab({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehicle: string, day: string) => void; onOpen: (r: Reservation) => void }) {
   const today = todayCR();
-  const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
-  const days = monthDays(ym.y, ym.m);
-  const shift = (n: number) => setYm(({ y, m }) => ({ y: y + Math.floor((m + n) / 12), m: (((m + n) % 12) + 12) % 12 }));
+  // Phones get a 7-day view that fits the screen; larger screens get the whole month.
+  const [mode, setMode] = useState<'semana' | 'mes'>(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 'semana' : 'mes'));
+  const [anchor, setAnchor] = useState(today);
+
+  const days =
+    mode === 'semana'
+      ? Array.from({ length: 7 }, (_, i) => addDays(anchor, i))
+      : monthDays(Number(anchor.slice(0, 4)), Number(anchor.slice(5, 7)) - 1);
+  const shift = (n: number) => {
+    if (mode === 'semana') return setAnchor((a) => addDays(a, 7 * n));
+    const d = parse(anchor);
+    setAnchor(toISO(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1))));
+  };
+  const first = parse(days[0]);
+  const last = parse(days[days.length - 1]);
+  const title =
+    mode === 'mes'
+      ? `${MONTHS[first.getUTCMonth()]} ${first.getUTCFullYear()}`
+      : `${first.getUTCDate()} ${MONTHS[first.getUTCMonth()].slice(0, 3)} – ${last.getUTCDate()} ${MONTHS[last.getUTCMonth()].slice(0, 3)}`;
+  const week = mode === 'semana';
 
   return (
     <div className={cn(card, 'p-0')}>
-      <div className="flex flex-wrap items-center gap-3 border-b border-forest/10 p-4">
-        <button type="button" onClick={() => shift(-1)} className="rounded-lg border border-forest/20 px-3 py-1">‹</button>
-        <h3 className="min-w-40 text-center font-heading text-lg font-semibold text-forest">{MONTHS[ym.m]} {ym.y}</h3>
-        <button type="button" onClick={() => shift(1)} className="rounded-lg border border-forest/20 px-3 py-1">›</button>
-        <button type="button" onClick={() => setYm({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 })} className="text-sm text-forest underline">Hoy</button>
-        <div className="ml-auto flex flex-wrap gap-3 text-xs">
+      <div className="space-y-3 border-b border-forest/10 p-3 sm:p-4">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => shift(-1)} aria-label="Anterior" className="h-10 w-10 rounded-xl border border-forest/20 text-lg">‹</button>
+          <h3 className="flex-1 text-center font-heading text-base font-semibold text-forest sm:text-lg">{title}</h3>
+          <button type="button" onClick={() => shift(1)} aria-label="Siguiente" className="h-10 w-10 rounded-xl border border-forest/20 text-lg">›</button>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-xl bg-cream p-1 text-sm">
+            {(['semana', 'mes'] as const).map((m) => (
+              <button key={m} type="button" onClick={() => { setMode(m); setAnchor(m === 'mes' ? anchor.slice(0, 8) + '01' : today); }} className={cn('rounded-lg px-3 py-1.5 capitalize', mode === m ? 'bg-forest text-white' : 'text-forest')}>
+                {m}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setAnchor(mode === 'mes' ? today.slice(0, 8) + '01' : today)} className="rounded-xl px-3 py-1.5 text-sm font-medium text-forest underline">Hoy</button>
+        </div>
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
           <span className="flex items-center gap-1"><i className="h-3 w-3 rounded bg-forest" /> Confirmada</span>
           <span className="flex items-center gap-1"><i className="h-3 w-3 rounded bg-amber" /> Pendiente</span>
           <span className="flex items-center gap-1"><i className="h-3 w-3 rounded bg-gray-400" /> Bloqueado</span>
-          <span className="flex items-center gap-1"><i className="h-3 w-3 rounded border border-forest/20 bg-white" /> Disponible</span>
+          <span className="flex items-center gap-1"><i className="h-3 w-3 rounded border border-emerald-200 bg-emerald-50" /> Libre</span>
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-xs">
+        <table className={cn('w-full border-collapse text-xs', week && 'table-fixed')}>
           <thead>
             <tr>
-              <th className="sticky left-0 z-10 min-w-32 bg-white p-2 text-left font-medium text-forest-muted">Vehículo</th>
+              <th className={cn('sticky left-0 z-10 bg-white p-2 text-left font-medium text-forest-muted', week ? 'w-20' : 'min-w-28')}>Vehículo</th>
               {days.map((d) => {
                 const wd = parse(d).getUTCDay();
                 return (
-                  <th key={d} className={cn('min-w-8 p-1 text-center font-normal', d === today && 'rounded-t bg-amber-light/40', (wd === 0 || wd === 6) && 'text-forest-muted')}>
+                  <th key={d} className={cn('p-1 text-center font-normal', !week && 'min-w-8', d === today && 'rounded-t-lg bg-amber-light/50', (wd === 0 || wd === 6) && 'text-forest-muted')}>
                     <div>{WEEKDAYS[wd]}</div>
-                    <div className="font-semibold">{Number(d.slice(8))}</div>
+                    <div className={cn('font-semibold', week && 'text-sm')}>{Number(d.slice(8))}</div>
                   </th>
                 );
               })}
@@ -295,9 +355,10 @@ function CalendarTab({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehic
           <tbody>
             {fleet.map((v) => (
               <tr key={v.slug} className="border-t border-forest/5">
-                <td className="sticky left-0 z-10 bg-white p-2 font-medium text-forest">{v.name}</td>
+                <td className="sticky left-0 z-10 bg-white p-2 font-medium leading-tight text-forest">{week ? shortName(v.name) : v.name}</td>
                 {days.map((d) => {
                   const r = all.find((x) => x.vehicle === v.slug && occupies(x, d));
+                  const label = r && (r.start === d || (week && d === days[0])) ? (r.kind === 'bloqueo' ? '⛔' : (r.customer || '•').slice(0, week ? 4 : 3)) : '';
                   return (
                     <td key={d} className={cn('p-0.5', d === today && 'bg-amber-light/20')}>
                       {r ? (
@@ -305,16 +366,16 @@ function CalendarTab({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehic
                           type="button"
                           title={`${r.kind === 'bloqueo' ? 'Bloqueado' : r.customer || 'Reserva'} · ${r.start} → ${r.end}${r.notes ? ` · ${r.notes}` : ''}`}
                           onClick={() => onOpen(r)}
-                          className={cn('h-8 w-full truncate px-0.5', cellColor(r), r.start === d && 'rounded-l-md', r.end === d && 'rounded-r-md opacity-70')}
+                          className={cn('w-full truncate px-0.5 text-[10px] font-medium', week ? 'h-11' : 'h-8', cellColor(r), r.start === d && 'rounded-l-md', r.end === d && 'rounded-r-md opacity-70')}
                         >
-                          {r.start === d ? (r.kind === 'bloqueo' ? '⛔' : (r.customer || '•').slice(0, 3)) : ''}
+                          {label}
                         </button>
                       ) : (
                         <button
                           type="button"
-                          title="Disponible: clic para reservar"
+                          aria-label={`Reservar ${v.name} el ${d}`}
                           onClick={() => onNew(v.slug, d)}
-                          className="h-8 w-full rounded-md border border-dashed border-transparent hover:border-forest/30 hover:bg-emerald-50"
+                          className={cn('w-full rounded-md bg-emerald-50/60 active:bg-emerald-100', week ? 'h-11' : 'h-8')}
                         />
                       )}
                     </td>
@@ -325,7 +386,7 @@ function CalendarTab({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehic
           </tbody>
         </table>
       </div>
-      <p className="p-4 text-xs text-forest-muted">Clic en un día libre para crear una reserva; clic en una reserva para verla o editarla. El día de devolución se muestra más claro.</p>
+      <p className="p-3 text-xs text-forest-muted sm:p-4">Toque un día libre para reservar, o una reserva para verla. El día de devolución se ve más claro.</p>
     </div>
   );
 }
@@ -333,11 +394,62 @@ function CalendarTab({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehic
 /* ------------------------------------------------------------------ */
 /* Availability search                                                 */
 /* ------------------------------------------------------------------ */
-function AvailabilityTab({ all, onNew }: { all: Reservation[]; onNew: (vehicle: string, day: string, end: string) => void }) {
+function VehicleCalendar({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehicle: string, day: string, end: string) => void; onOpen: (r: Reservation) => void }) {
+  const today = todayCR();
+  const [slug, setSlug] = useState(fleet[0].slug);
+  const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
+  const shift = (n: number) => setYm(({ y, m }) => ({ y: y + Math.floor((m + n) / 12), m: (((m + n) % 12) + 12) % 12 }));
+  const days = monthDays(ym.y, ym.m);
+  const lead = parse(days[0]).getUTCDay();
+  const mine = all.filter((r) => r.vehicle === slug);
+  const busyDays = days.filter((d) => mine.some((r) => occupies(r, d))).length;
+  return (
+    <div className={card}>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <select className={cn(input, 'w-auto font-semibold text-forest')} value={slug} onChange={(e) => setSlug(e.target.value)}>
+          {fleet.map((v) => <option key={v.slug} value={v.slug}>{v.name}</option>)}
+        </select>
+        <button type="button" onClick={() => shift(-1)} className="rounded-lg border border-forest/20 px-3 py-1.5">‹</button>
+        <span className="min-w-36 text-center font-heading font-semibold text-forest">{MONTHS[ym.m]} {ym.y}</span>
+        <button type="button" onClick={() => shift(1)} className="rounded-lg border border-forest/20 px-3 py-1.5">›</button>
+        <span className="ml-auto text-sm text-forest-muted">{busyDays} de {days.length} días ocupados</span>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-xs">
+        {['D', 'L', 'K', 'M', 'J', 'V', 'S'].map((w) => <div key={w} className="py-1 font-medium text-forest-muted">{w}</div>)}
+        {Array.from({ length: lead }, (_, i) => <div key={`e${i}`} />)}
+        {days.map((d) => {
+          const r = mine.find((x) => occupies(x, d));
+          return (
+            <button
+              key={d}
+              type="button"
+              onClick={() => (r ? onOpen(r) : onNew(slug, d, addDays(d, 2)))}
+              title={r ? `${r.kind === 'bloqueo' ? 'Bloqueado' : r.customer || 'Reserva'} · ${r.start} → ${r.end}` : 'Disponible'}
+              className={cn(
+                'flex aspect-square flex-col items-center justify-center rounded-lg text-sm',
+                r ? cellColor(r) : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
+                d === today && 'ring-2 ring-amber',
+              )}
+            >
+              <span className="font-semibold">{Number(d.slice(8))}</span>
+              {r && <span className="w-full truncate px-0.5 text-[9px] leading-tight">{r.kind === 'bloqueo' ? 'Bloq.' : r.customer}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-xs text-forest-muted">Verde claro = disponible. Toque un día libre para reservar ese vehículo.</p>
+    </div>
+  );
+}
+
+function AvailabilityTab({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehicle: string, day: string, end: string) => void; onOpen: (r: Reservation) => void }) {
   const [from, setFrom] = useState(todayCR());
   const [to, setTo] = useState(addDays(todayCR(), 2));
   return (
+    <div className="space-y-6">
+    <VehicleCalendar all={all} onNew={onNew} onOpen={onOpen} />
     <div className={card}>
+      <h3 className="mb-3 font-heading font-semibold text-forest">Buscar por fechas</h3>
       <div className="flex flex-wrap items-end gap-3">
         <div><label className={labelCls}>Desde</label><input type="date" className={input} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
         <div><label className={labelCls}>Hasta</label><input type="date" className={input} value={to} onChange={(e) => setTo(e.target.value)} /></div>
@@ -363,6 +475,7 @@ function AvailabilityTab({ all, onNew }: { all: Reservation[]; onNew: (vehicle: 
           );
         })}
       </div>
+    </div>
     </div>
   );
 }
@@ -394,14 +507,36 @@ function ListTab({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reservation)
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <input className={cn(input, 'max-w-xs')} placeholder="Buscar cliente, teléfono, vehículo…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className={cn(input, 'sm:max-w-xs')} placeholder="Buscar cliente, teléfono, vehículo…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className={cn(input, 'w-auto')} value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
           <option value="proximas">Actuales y próximas</option>
           <option value="pasadas">Pasadas</option>
           <option value="todas">Todas</option>
         </select>
       </div>
-      <div className="overflow-x-auto rounded-2xl bg-white shadow-sm">
+      <div className="space-y-2 md:hidden">
+        {rows.map((r) => {
+          const [txt, cls] = badge(r);
+          return (
+            <button key={r.id} type="button" onClick={() => onOpen(r)} className="block w-full rounded-2xl bg-white p-4 text-left shadow-sm active:bg-cream">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-forest">{r.kind === 'bloqueo' ? 'Bloqueo' : r.customer || 'Sin nombre'}</div>
+                  <div className="text-sm text-gray-600">{vehicleName(r.vehicle)}</div>
+                </div>
+                <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs', cls)}>{txt}</span>
+              </div>
+              <div className="mt-2 flex items-center justify-between text-sm">
+                <span>{shortDate(r.start)} → {shortDate(r.end)} · {rentalDays(r.start, r.end)} d</span>
+                {r.total > 0 && <b className="text-forest">{formatCRC(r.total)}</b>}
+              </div>
+              {r.place && <div className="mt-1 text-xs text-gray-500">📍 {r.place}</div>}
+            </button>
+          );
+        })}
+        {rows.length === 0 && <p className="rounded-2xl bg-white p-6 text-center text-sm text-gray-500 shadow-sm">No hay reservas.</p>}
+      </div>
+      <div className="hidden overflow-x-auto rounded-2xl bg-white shadow-sm md:block">
         <table className="w-full text-sm">
           <thead className="bg-sand-light text-left text-xs text-forest-muted">
             <tr>
@@ -493,27 +628,44 @@ function StatsTab({ all }: { all: Reservation[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-xl bg-white p-1 shadow-sm">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="grid grid-cols-3 rounded-xl bg-white p-1 shadow-sm sm:flex">
           {(['semana', 'mes', 'año'] as const).map((p) => (
-            <button key={p} type="button" onClick={() => { setPeriod(p); setOffset(0); }} className={cn('rounded-lg px-3 py-1.5 text-sm capitalize', period === p ? 'bg-forest text-white' : 'text-forest')}>
+            <button key={p} type="button" onClick={() => { setPeriod(p); setOffset(0); }} className={cn('rounded-lg px-3 py-2 text-sm capitalize sm:py-1.5', period === p ? 'bg-forest text-white' : 'text-forest')}>
               {p}
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => setOffset((o) => o - 1)} className="rounded-lg border border-forest/20 bg-white px-3 py-1.5">‹</button>
-        <span className="min-w-44 text-center font-heading font-semibold text-forest">{label}</span>
-        <button type="button" onClick={() => setOffset((o) => o + 1)} className="rounded-lg border border-forest/20 bg-white px-3 py-1.5">›</button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setOffset((o) => o - 1)} aria-label="Anterior" className="h-10 w-10 rounded-xl border border-forest/20 bg-white">‹</button>
+          <span className="flex-1 text-center font-heading font-semibold text-forest sm:min-w-44">{label}</span>
+          <button type="button" onClick={() => setOffset((o) => o + 1)} aria-label="Siguiente" className="h-10 w-10 rounded-xl border border-forest/20 bg-white">›</button>
+        </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat title="Alquileres" value={String(started.length)} sub={`${confirmed.length} confirmados · ${cancelled} cancelados`} />
         <Stat title="Días alquilados" value={String(rentedDays)} sub={`de ${fleet.length * totalDays} días-vehículo`} />
         <Stat title="Ocupación" value={`${Math.round(occupancy * 100)}%`} />
         <Stat title="Ingresos" value={formatCRC(income)} sub={`Confirmados: ${formatCRC(incomeConfirmed)}`} />
       </div>
 
-      <div className="overflow-x-auto rounded-2xl bg-white shadow-sm">
+      <div className="space-y-2 md:hidden">
+        {perVehicle.map(({ v, count, days, income: inc, occ }) => (
+          <div key={v.slug} className="rounded-2xl bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <b className="text-forest">{v.name}</b>
+              <span className="text-sm font-semibold">{formatCRC(inc)}</span>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-forest/10"><div className="h-full bg-forest" style={{ width: `${Math.min(100, occ * 100)}%` }} /></div>
+              <span className="w-10 text-right text-xs">{Math.round(occ * 100)}%</span>
+            </div>
+            <div className="mt-1 text-xs text-gray-500">{count} alquiler{count === 1 ? '' : 'es'} · {days} días</div>
+          </div>
+        ))}
+      </div>
+      <div className="hidden overflow-x-auto rounded-2xl bg-white shadow-sm md:block">
         <table className="w-full text-sm">
           <thead className="bg-sand-light text-left text-xs text-forest-muted">
             <tr><th className="p-3">Vehículo</th><th className="p-3 text-right">Alquileres</th><th className="p-3 text-right">Días</th><th className="p-3">Ocupación</th><th className="p-3 text-right">Ingresos</th></tr>
@@ -556,13 +708,220 @@ function StatsTab({ all }: { all: Reservation[] }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Quotes (PDF + email)                                                */
+/* ------------------------------------------------------------------ */
+const ZERO_DEDUCTIBLE_USD = 15;
+
+function useRate(): number | null {
+  const [rate, setRate] = useState<number | null>(null);
+  useEffect(() => {
+    fetch('/api/exchange-rate')
+      .then((r) => r.json())
+      .then((d) => Number(d?.rate) > 0 && setRate(Number(d.rate)))
+      .catch(() => {});
+  }, []);
+  return rate;
+}
+
+function QuoteTab({ config, onBook }: { config: PanelConfig | null; onBook: (d: Draft) => void }) {
+  const rate = useRate();
+  const today = todayCR();
+  const [q, setQ] = useState({
+    customer: '', phone: '', email: '', slug: fleet[0].slug, start: addDays(today, 1), end: addDays(today, 3),
+    price: '', zero: false, place: '', deliveryFee: '', discount: '', notes: '',
+  });
+  const [busy, setBusy] = useState<'' | 'pdf' | 'mail'>('');
+  const [msg, setMsg] = useState('');
+  const set = <K extends keyof typeof q>(k: K, v: (typeof q)[K]) => setQ((x) => ({ ...x, [k]: v }));
+
+  const vehicle = fleet.find((v) => v.slug === q.slug)!;
+  const days = q.end > q.start ? rentalDays(q.start, q.end) : 1;
+  const input_: QuoteInput = {
+    number: `SL-${today.replace(/-/g, '').slice(2)}-${(q.customer.trim().split(/\s+/)[0] || 'CLI').slice(0, 4).toUpperCase()}`,
+    date: today, validDays: 7, customer: q.customer, phone: q.phone, email: q.email, vehicle,
+    start: q.start, end: q.end, days, pricePerDay: Number(q.price) > 0 ? Number(q.price) : vehicle.pricePerDayCRC,
+    zeroDeductible: q.zero, zeroDeductibleUSDPerDay: ZERO_DEDUCTIBLE_USD, rate,
+    deliveryPlace: q.place, deliveryFee: Number(q.deliveryFee) || 0, discount: Number(q.discount) || 0, notes: q.notes,
+  };
+  const t = quoteTotals(input_);
+  const filename = `Cotizacion-Sloth-${input_.number}.pdf`;
+  const summaryEs = `${vehicle.name}, ${days} día${days === 1 ? '' : 's'} (${q.start} al ${q.end}). Total ${formatCRC(t.total)}, adelanto ${formatCRC(t.advance)}.`;
+  const summaryEn = `${vehicle.name}, ${days} day${days === 1 ? '' : 's'} (${q.start} to ${q.end}). Total ${formatCRC(t.total)}, deposit ${formatCRC(t.advance)}.`;
+
+  const download = async () => {
+    setBusy('pdf');
+    const doc = await buildQuotePdf(input_);
+    doc.save(filename);
+    setBusy('');
+  };
+  const email = async () => {
+    setMsg('');
+    setBusy('mail');
+    const doc = await buildQuotePdf(input_);
+    const pdfBase64 = (doc.output('datauristring') as string).split(',')[1];
+    const res = await fetch('/panel/api/quote-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: q.email, name: q.customer, pdfBase64, filename, summaryEs, summaryEn }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy('');
+    setMsg(res.ok ? `✅ Cotización enviada a ${q.email}` : `⚠️ ${data.error || 'No se pudo enviar'}`);
+  };
+  const whatsapp = () => {
+    const text = `🦥🍃 Cotización Sloth Rent a Car\n${summaryEs}\n\n${summaryEn}`;
+    const digits = q.phone.replace(/\D/g, '');
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, '_blank');
+  };
+
+  return (
+    <div className="grid gap-4 pb-20 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] lg:gap-6 lg:pb-0">
+      <div className={cn(card, 'space-y-3')}>
+        <h3 className="font-heading font-semibold text-forest">Nueva cotización</h3>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div><label className={labelCls}>Cliente</label><input className={input} value={q.customer} onChange={(e) => set('customer', e.target.value)} /></div>
+          <div><label className={labelCls}>WhatsApp</label><input className={input} placeholder="+506 ..." value={q.phone} onChange={(e) => set('phone', e.target.value)} /></div>
+          <div><label className={labelCls}>Correo</label><input type="email" className={input} value={q.email} onChange={(e) => set('email', e.target.value)} /></div>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1">
+            <label className={labelCls}>Vehículo</label>
+            <select className={input} value={q.slug} onChange={(e) => set('slug', e.target.value)}>
+              {fleet.map((v) => <option key={v.slug} value={v.slug}>{v.name} — {formatCRC(v.pricePerDayCRC)}/día</option>)}
+            </select>
+          </div>
+          <div><label className={labelCls}>Retiro</label><input type="date" className={input} value={q.start} onChange={(e) => set('start', e.target.value)} /></div>
+          <div><label className={labelCls}>Devolución</label><input type="date" className={input} value={q.end} onChange={(e) => set('end', e.target.value)} /></div>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1"><label className={labelCls}>Precio/día especial (₡)</label><input type="number" className={input} placeholder={String(vehicle.pricePerDayCRC)} value={q.price} onChange={(e) => set('price', e.target.value)} /></div>
+          <div><label className={labelCls}>Cargo de entrega (₡)</label><input type="number" className={input} value={q.deliveryFee} onChange={(e) => set('deliveryFee', e.target.value)} /></div>
+          <div><label className={labelCls}>Descuento (₡)</label><input type="number" className={input} value={q.discount} onChange={(e) => set('discount', e.target.value)} /></div>
+        </div>
+        <div><label className={labelCls}>Lugar de entrega</label><input className={input} placeholder="Turrialba, Aeropuerto SJO..." value={q.place} onChange={(e) => set('place', e.target.value)} /></div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={q.zero} onChange={(e) => set('zero', e.target.checked)} /> Deducible cero (${ZERO_DEDUCTIBLE_USD}/día)
+        </label>
+        <div><label className={labelCls}>Notas para el cliente (opcional)</label><textarea rows={2} className={input} value={q.notes} onChange={(e) => set('notes', e.target.value)} /></div>
+      </div>
+
+      <div className={cn(card, 'space-y-3 self-start')}>
+        <h3 className="font-heading font-semibold text-forest">Resumen</h3>
+        <div className="space-y-1 text-sm">
+          <div className="flex justify-between"><span>{vehicle.name} · {days} día{days === 1 ? '' : 's'}</span><b>{formatCRC(t.rental)}</b></div>
+          {q.zero && <div className="flex justify-between"><span>Deducible cero</span><b>{rate ? formatCRC(t.zdCRC) : `$${t.zdUSD}`}</b></div>}
+          {input_.deliveryFee > 0 && <div className="flex justify-between"><span>Entrega</span><b>{formatCRC(input_.deliveryFee)}</b></div>}
+          {input_.discount > 0 && <div className="flex justify-between"><span>Descuento</span><b>- {formatCRC(input_.discount)}</b></div>}
+          <div className="flex justify-between border-t border-forest/10 pt-2 text-base"><span>Total</span><b className="text-forest">{formatCRC(t.total)}{t.pendingUSD ? ` + $${t.pendingUSD}` : ''}</b></div>
+          <div className="flex justify-between text-forest-muted"><span>Adelanto 50%</span><span>{formatCRC(t.advance)}</span></div>
+        </div>
+        <button type="button" onClick={download} disabled={!!busy} className="w-full rounded-lg bg-forest py-2.5 text-sm font-semibold text-white hover:bg-forest-light disabled:opacity-50">
+          {busy === 'pdf' ? 'Generando…' : '⬇️ Descargar PDF'}
+        </button>
+        <button type="button" onClick={email} disabled={!!busy || !q.email} className="w-full rounded-lg border border-forest py-2.5 text-sm font-semibold text-forest disabled:opacity-40">
+          {busy === 'mail' ? 'Enviando…' : '✉️ Enviar PDF por correo'}
+        </button>
+        {config && !config.email && <p className="text-xs text-rose-700">El envío por correo necesita RESEND_API_KEY y EMAIL_FROM en Vercel.</p>}
+        <button type="button" onClick={whatsapp} disabled={!q.phone} className="w-full rounded-lg bg-[#25D366] py-2.5 text-sm font-semibold text-white disabled:opacity-40">
+          WhatsApp con el resumen
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onBook({ ...newDraft(q.slug, q.start), end: q.end, customer: q.customer, phone: q.phone, email: q.email, place: q.place, total: t.total, advance: 0 })
+          }
+          className="w-full text-sm text-forest underline"
+        >
+          Convertir en reserva
+        </button>
+        {msg && <p className="text-sm">{msg}</p>}
+      </div>
+
+      {/* Phone: total + PDF always at hand */}
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 flex items-center gap-3 border-t border-forest/10 bg-white px-4 py-2.5 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] lg:hidden">
+        <div className="flex-1">
+          <div className="text-xs text-forest-muted">Total · {days} día{days === 1 ? '' : 's'}</div>
+          <div className="font-heading text-lg font-bold text-forest">{formatCRC(t.total)}{t.pendingUSD ? ` + $${t.pendingUSD}` : ''}</div>
+        </div>
+        <button type="button" onClick={download} disabled={!!busy} className="rounded-xl bg-forest px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">
+          {busy === 'pdf' ? '…' : '⬇️ PDF'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* AI assistant                                                        */
+/* ------------------------------------------------------------------ */
+type ChatTurn = { role: 'user' | 'assistant'; content: string };
+
+function AssistantTab({ config }: { config: PanelConfig | null }) {
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const examples = ['¿Está disponible algún carro el 17 de diciembre?', '¿Qué vehículos de 7 pasajeros están libres del 20 al 24?', '¿Cuánto hemos facturado este mes?', '¿Qué entregas hay esta semana?'];
+
+  const ask = async (question: string) => {
+    if (!question.trim() || busy) return;
+    const next: ChatTurn[] = [...turns, { role: 'user', content: question.trim() }];
+    setTurns(next);
+    setText('');
+    setBusy(true);
+    const res = await fetch('/panel/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: next }) });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    setTurns([...next, { role: 'assistant', content: res.ok ? data.reply : `⚠️ ${data.error || 'Error'}` }]);
+  };
+
+  return (
+    <div className={cn(card, 'flex h-[calc(100dvh-10.5rem)] flex-col md:h-auto md:min-h-[60vh]')}>
+      <div className="mb-3 flex items-center justify-between">
+        <h3 className="font-heading font-semibold text-forest">Pregúntele por disponibilidad, reservas o ingresos 🦥</h3>
+        {turns.length > 0 && <button type="button" onClick={() => setTurns([])} className="text-xs text-forest underline">Nueva conversación</button>}
+      </div>
+      {config && !config.ai && <p className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">Falta configurar ANTHROPIC_API_KEY en Vercel para usar el asistente.</p>}
+      <div className="flex-1 space-y-3 overflow-y-auto">
+        {turns.length === 0 && (
+          <div className="flex flex-wrap gap-2">
+            {examples.map((e) => (
+              <button key={e} type="button" onClick={() => ask(e)} className="rounded-full border border-forest/20 bg-sand-light px-3 py-1.5 text-left text-sm text-forest hover:bg-sand">
+                {e}
+              </button>
+            ))}
+          </div>
+        )}
+        {turns.map((t, i) => (
+          <div key={i} className={cn('max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm', t.role === 'user' ? 'ml-auto bg-forest text-white' : 'bg-sand-light text-gray-800')}>
+            {t.content}
+          </div>
+        ))}
+        {busy && <div className="w-fit rounded-2xl bg-sand-light px-4 py-2.5 text-sm text-forest-muted">Pensando…</div>}
+      </div>
+      <form
+        className="mt-4 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask(text);
+        }}
+      >
+        <input className={input} placeholder="Ej: ¿Está libre el Rush del 17 al 19 de diciembre?" value={text} onChange={(e) => setText(e.target.value)} />
+        <button type="submit" disabled={busy || !text.trim()} className="rounded-lg bg-forest px-4 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+      </form>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Shell                                                               */
 /* ------------------------------------------------------------------ */
 const TABS = [
-  { id: 'calendario', label: 'Calendario' },
-  { id: 'disponibilidad', label: 'Disponibilidad' },
-  { id: 'reservas', label: 'Reservas' },
-  { id: 'estadisticas', label: 'Estadísticas' },
+  { id: 'calendario', label: 'Calendario', short: 'Agenda', icon: '📅' },
+  { id: 'disponibilidad', label: 'Por vehículo', short: 'Carros', icon: '🚗' },
+  { id: 'reservas', label: 'Reservas', short: 'Reservas', icon: '📋' },
+  { id: 'cotizar', label: 'Cotizar', short: 'Cotizar', icon: '🧾' },
+  { id: 'estadisticas', label: 'Estadísticas', short: 'Datos', icon: '📊' },
+  { id: 'asistente', label: 'Asistente IA', short: 'IA', icon: '🦥' },
 ] as const;
 
 export default function AdminPanel() {
@@ -571,10 +930,23 @@ export default function AdminPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [config, setConfig] = useState<PanelConfig | null>(null);
+  const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    fetch('/panel/api/config', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setConfig)
+      .catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch(API, { cache: 'no-store' });
+      if (res.status === 401) {
+        window.location.replace('/panel/login');
+        return;
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
       setAll(data.reservations);
@@ -593,6 +965,11 @@ export default function AdminPanel() {
     return () => clearInterval(t);
   }, [load]);
 
+  const logout = async () => {
+    await fetch('/panel/api/logout', { method: 'POST' }).catch(() => {});
+    window.location.replace('/panel/login');
+  };
+
   const openNew = (vehicle?: string, start?: string, end?: string) => {
     const d = newDraft(vehicle, start);
     if (end && end >= d.start) {
@@ -604,14 +981,19 @@ export default function AdminPanel() {
     setDraft(d);
   };
 
+  const current = TABS.find((t) => t.id === tab)!;
+
   return (
-    <div className="min-h-screen bg-cream">
-      <header className="bg-forest-dark text-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-4 py-4">
+    <div className="min-h-screen bg-cream pb-24 md:pb-0">
+      <header className="sticky top-0 z-30 bg-forest-dark text-white shadow-md md:static md:shadow-none">
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 md:gap-4 md:py-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/LOGOSLOTH.png" alt="" className="h-9 w-9 rounded-full bg-white object-contain" />
-          <h1 className="font-heading text-xl font-bold">Panel privado · Sloth Rent a Car</h1>
-          <nav className="flex gap-1 rounded-xl bg-white/10 p-1">
+          <img src="/images/LOGOSLOTH.png" alt="Sloth Rent a Car" className="h-8 w-auto md:h-9" />
+          <h1 className="font-heading text-lg font-bold md:text-xl">
+            <span className="md:hidden">{current.label}</span>
+            <span className="hidden md:inline">Panel privado</span>
+          </h1>
+          <nav className="hidden gap-1 rounded-xl bg-white/10 p-1 md:flex">
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -623,35 +1005,77 @@ export default function AdminPanel() {
               </button>
             ))}
           </nav>
-          <button type="button" onClick={() => openNew()} className="ml-auto rounded-lg bg-amber px-4 py-2 text-sm font-semibold text-forest-dark hover:bg-amber-light">
+          <button type="button" onClick={() => openNew()} className="ml-auto hidden rounded-lg bg-amber px-4 py-2 text-sm font-semibold text-forest-dark hover:bg-amber-light md:block">
             + Nueva reserva
           </button>
+          <button type="button" onClick={load} aria-label="Actualizar" className="ml-auto flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-lg md:hidden">↻</button>
+          <button type="button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión" className="flex h-9 shrink-0 items-center justify-center rounded-full bg-white/10 px-3 text-xs font-medium text-white/80 hover:text-white md:text-sm">Salir</button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+      <main className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-4 md:space-y-6 md:py-6">
         {error && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">⚠️ {error}</p>}
+        {toast && <p className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">{toast}</p>}
         {loading ? (
           <p className="text-sm text-forest-muted">Cargando…</p>
         ) : (
           <>
-            <TodaySummary all={all} onOpen={(r) => setDraft(r)} />
-            {tab === 'calendario' && <CalendarTab all={all} onNew={(v, d) => openNew(v, d)} onOpen={(r) => setDraft(r)} />}
-            {tab === 'disponibilidad' && <AvailabilityTab all={all} onNew={(v, d, e) => openNew(v, d, e)} />}
+            {tab === 'calendario' && (
+              <div className="flex flex-col gap-4 md:gap-6">
+                <div className="order-last md:order-first"><TodaySummary all={all} onOpen={(r) => setDraft(r)} /></div>
+                <CalendarTab all={all} onNew={(v, d) => openNew(v, d)} onOpen={(r) => setDraft(r)} />
+              </div>
+            )}
+            {tab === 'disponibilidad' && <AvailabilityTab all={all} onNew={(v, d, e) => openNew(v, d, e)} onOpen={(r) => setDraft(r)} />}
+            {tab === 'cotizar' && <QuoteTab config={config} onBook={(d) => setDraft(d)} />}
+            {tab === 'asistente' && <AssistantTab config={config} />}
             {tab === 'reservas' && <ListTab all={all} onOpen={(r) => setDraft(r)} />}
             {tab === 'estadisticas' && <StatsTab all={all} />}
           </>
         )}
       </main>
 
+      {/* Phone: floating "new booking" button + bottom tab bar */}
+      {tab !== 'asistente' && tab !== 'cotizar' && (
+        <button
+          type="button"
+          onClick={() => openNew()}
+          aria-label="Nueva reserva"
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-amber text-3xl font-light text-forest-dark shadow-lg active:scale-95 md:hidden"
+        >
+          +
+        </button>
+      )}
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-forest/10 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] md:hidden">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              setTab(t.id);
+              window.scrollTo({ top: 0 });
+            }}
+            className={cn('flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium', tab === t.id ? 'text-forest' : 'text-gray-400')}
+          >
+            <span className={cn('flex h-7 w-10 items-center justify-center rounded-full text-lg', tab === t.id && 'bg-sand')}>{t.icon}</span>
+            {t.short}
+          </button>
+        ))}
+      </nav>
+
       {draft && (
         <ReservationForm
           key={draft.id ?? 'new'}
           draft={draft}
           all={all}
+          config={config}
           onClose={() => setDraft(null)}
-          onSaved={() => {
+          onSaved={(msg) => {
             setDraft(null);
+            if (msg) {
+              setToast(msg);
+              setTimeout(() => setToast(''), 6000);
+            }
             load();
           }}
         />

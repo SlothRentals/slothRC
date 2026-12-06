@@ -1,7 +1,8 @@
-import { isPanelAuthorized } from '@/lib/panel/auth';
+import { isRequestAuthorized } from '@/lib/panel/auth';
 import { deleteReservation, listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/fleet';
+import { emailConfigured, reservationEmail, sendEmail } from '@/lib/panel/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ function fail(e: unknown) {
 }
 
 export async function GET(req: Request) {
-  if (!isPanelAuthorized(req.headers.get('authorization'))) return unauthorized();
+  if (!(await isRequestAuthorized(req))) return unauthorized();
   try {
     return Response.json({ reservations: await listReservations() }, { headers: noStore });
   } catch (e) {
@@ -29,8 +30,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!isPanelAuthorized(req.headers.get('authorization'))) return unauthorized();
-  let body: Partial<Reservation>;
+  if (!(await isRequestAuthorized(req))) return unauthorized();
+  let body: Partial<Reservation> & { sendEmail?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -52,6 +53,7 @@ export async function POST(req: Request) {
     end: body.end,
     customer: String(body.customer ?? '').slice(0, 200),
     phone: String(body.phone ?? '').slice(0, 50),
+    email: String(body.email ?? '').trim().slice(0, 200),
     place: String(body.place ?? '').slice(0, 200),
     total: Math.max(0, Number(body.total) || 0),
     advance: Math.max(0, Number(body.advance) || 0),
@@ -62,14 +64,25 @@ export async function POST(req: Request) {
   };
   try {
     await saveReservation(r);
-    return Response.json({ reservation: r }, { headers: noStore });
   } catch (e) {
     return fail(e);
   }
+  // Optional confirmation email to the guest (never blocks saving)
+  let emailStatus: 'sent' | 'skipped' | string = 'skipped';
+  if (body.sendEmail && r.kind === 'reserva' && r.status !== 'cancelada' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email)) {
+    try {
+      const { subject, html } = reservationEmail(r);
+      await sendEmail({ to: r.email, subject, html });
+      emailStatus = 'sent';
+    } catch (e) {
+      emailStatus = e instanceof Error ? e.message : 'Error al enviar el correo';
+    }
+  }
+  return Response.json({ reservation: r, emailStatus, emailConfigured: emailConfigured() }, { headers: noStore });
 }
 
 export async function DELETE(req: Request) {
-  if (!isPanelAuthorized(req.headers.get('authorization'))) return unauthorized();
+  if (!(await isRequestAuthorized(req))) return unauthorized();
   const id = new URL(req.url).searchParams.get('id');
   if (!id) return Response.json({ error: 'Falta id' }, { status: 400, headers: noStore });
   try {
