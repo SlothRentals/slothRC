@@ -8,6 +8,9 @@ export interface Reservation {
   status: ReservationStatus;
   start: string; // YYYY-MM-DD (pickup)
   end: string; // YYYY-MM-DD (return)
+  pickupTime?: string; // HH:MM
+  returnTime?: string; // HH:MM
+  lang?: 'es' | 'en'; // guest email language
   customer: string;
   phone: string;
   email: string;

@@ -60,6 +60,8 @@ Variables de entorno (Vercel → Settings → Environment Variables):
 | `RESEND_API_KEY` | Clave de [Resend](https://resend.com) para enviar correos (confirmación de reserva y cotizaciones). |
 | `EMAIL_FROM` | Remitente, p. ej. `Sloth Rent a Car <reservas@slothrentacar.com>` (el dominio debe estar verificado en Resend). |
 | `EMAIL_REPLY_TO` | Opcional: correo donde llegan las respuestas de los clientes. |
+| `EMAIL_BCC` | Opcional: correo(s) de los dueños, separados por coma, que reciben copia de cada confirmación. |
+| `SITE_URL` | Opcional: dirección pública del sitio para el logo de los correos (por defecto, la de producción en Vercel). |
 | `ANTHROPIC_API_KEY` | Clave de la API de Claude para el Asistente IA. |
 | `MCP_SECRET` | Clave secreta (mínimo 16 caracteres) del conector para la app de Claude (`/api/mcp`). |
 

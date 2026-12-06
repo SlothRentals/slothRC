@@ -6,6 +6,7 @@ import { emailConfigured, reservationEmail, sendEmail } from '@/lib/panel/email'
 
 export const dynamic = 'force-dynamic';
 
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const noStore = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
 
@@ -51,6 +52,9 @@ export async function POST(req: Request) {
     status: body.status === 'confirmada' || body.status === 'cancelada' ? body.status : 'pendiente',
     start: body.start,
     end: body.end,
+    pickupTime: TIME.test(String(body.pickupTime ?? '')) ? body.pickupTime : '',
+    returnTime: TIME.test(String(body.returnTime ?? '')) ? body.returnTime : '',
+    lang: body.lang === 'en' ? 'en' : 'es',
     customer: String(body.customer ?? '').slice(0, 200),
     phone: String(body.phone ?? '').slice(0, 50),
     email: String(body.email ?? '').trim().slice(0, 200),

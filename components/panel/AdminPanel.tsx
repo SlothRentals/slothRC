@@ -46,6 +46,9 @@ function newDraft(vehicle = fleet[0].slug, start = todayCR()): Draft {
     customer: '',
     phone: '',
     email: '',
+    pickupTime: '09:00',
+    returnTime: '09:00',
+    lang: 'es',
     place: '',
     total: priceOf(vehicle) * 2,
     advance: priceOf(vehicle),
@@ -80,6 +83,7 @@ function ReservationForm({
   const [sendEmail, setSendEmail] = useState(!draft.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const days = f.end >= f.start ? rentalDays(f.start, f.end) : 0;
@@ -88,6 +92,14 @@ function ReservationForm({
   const recalc = () => {
     const total = priceOf(f.vehicle) * days;
     setF((x) => ({ ...x, total, advance: Math.round(total / 2) }));
+  };
+
+  const showPreview = async () => {
+    setError('');
+    const res = await fetch('/panel/api/email-preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data.error || 'No se pudo generar la vista previa.');
+    setPreview(data);
   };
 
   const save = async () => {
@@ -152,6 +164,12 @@ function ReservationForm({
             <div><label className={labelCls}>Retiro</label><input type="date" className={input} value={f.start} onChange={(e) => set('start', e.target.value)} /></div>
             <div><label className={labelCls}>Devolución</label><input type="date" className={input} value={f.end} onChange={(e) => set('end', e.target.value)} /></div>
           </div>
+          {!bloqueo && (
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className={labelCls}>Hora de retiro</label><input type="time" className={input} value={f.pickupTime ?? ''} onChange={(e) => set('pickupTime', e.target.value)} /></div>
+              <div><label className={labelCls}>Hora de devolución</label><input type="time" className={input} value={f.returnTime ?? ''} onChange={(e) => set('returnTime', e.target.value)} /></div>
+            </div>
+          )}
           {days > 0 && <p className="text-xs text-forest-muted">{days} día{days === 1 ? '' : 's'} de alquiler</p>}
           {conflicts.length > 0 && (
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -202,6 +220,18 @@ function ReservationForm({
               </span>
             </label>
           )}
+          {!bloqueo && (
+            <div className="flex items-center gap-2">
+              <div className="flex rounded-lg bg-cream p-1 text-sm">
+                {(['es', 'en'] as const).map((l) => (
+                  <button key={l} type="button" onClick={() => set('lang', l)} className={cn('rounded-md px-3 py-1.5 font-medium', (f.lang ?? 'es') === l ? 'bg-forest text-white' : 'text-forest-muted')}>
+                    {l === 'es' ? '🇨🇷 Español' : '🇺🇸 English'}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={showPreview} className="ml-auto rounded-lg border border-forest px-3 py-2 text-sm font-semibold text-forest">👁️ Ver correo</button>
+            </div>
+          )}
         </div>
 
         {error && <p className="mt-3 text-sm text-rose-700">{error}</p>}
@@ -212,6 +242,17 @@ function ReservationForm({
         )}
         </div>
 
+        {preview && (
+          <div className="fixed inset-0 z-[60] flex flex-col bg-black/60 sm:p-6" onClick={() => setPreview(null)}>
+            <div className="mx-auto flex h-full w-full max-w-2xl flex-col overflow-hidden bg-white sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center gap-2 border-b border-forest/10 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                <p className="min-w-0 flex-1 truncate text-sm font-semibold text-forest-dark">{preview.subject}</p>
+                <button type="button" onClick={() => setPreview(null)} className="rounded-full bg-cream px-3 py-1.5 text-sm font-medium">Cerrar</button>
+              </div>
+              <iframe title="Vista previa del correo" srcDoc={preview.html} className="w-full flex-1 border-0" sandbox="" />
+            </div>
+          </div>
+        )}
         <div className="sticky bottom-0 flex gap-2 border-t border-forest/10 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:rounded-b-2xl sm:px-5">
           <button type="button" disabled={busy} onClick={save} className="flex-1 rounded-xl bg-forest py-3 text-base font-semibold text-white hover:bg-forest-light disabled:opacity-50 sm:py-2.5 sm:text-sm">
             {busy ? 'Guardando…' : 'Guardar'}
