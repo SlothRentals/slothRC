@@ -29,9 +29,9 @@ interface Summary {
 const T = {
   es: {
     hello: (n: string) => (n ? `¡Hola, ${n}!` : '¡Hola!'),
-    welcome: 'Su aventura en Costa Rica está por empezar. Complete su registro en línea y el día del retiro solo firma y se va. 🍃',
+    welcome: 'Su aventura en Costa Rica está por empezar. Complete su registro en línea y el día del retiro solo firma y se va.',
     tagline: '¡El camino te espera!',
-    welcomeGeneral: 'Elija su vehículo y sus fechas, complete su registro y le confirmamos la reserva por WhatsApp. 🍃',
+    welcomeGeneral: 'Elija su vehículo y sus fechas, complete su registro y le confirmamos la reserva por WhatsApp.',
     pickTitle: 'Elija su vehículo',
     pickDates: 'Sus fechas',
     pickPlace: 'Lugar de entrega (opcional)',
@@ -120,7 +120,7 @@ const T = {
     doneNext: 'El día del retiro',
     doneNext1: 'Traiga su licencia y su documento originales',
     doneNext2: 'Revisamos el vehículo juntos y firma el contrato',
-    doneNext3: '¡Y a disfrutar Costa Rica! 🦥',
+    doneNext3: '¡Y a disfrutar Costa Rica!',
     editData: 'Editar mis datos',
     whatsapp: 'Escribir por WhatsApp',
     notFound: 'Este enlace no es válido o la reserva ya no está activa. Escríbanos por WhatsApp y con gusto le ayudamos.',
@@ -130,9 +130,9 @@ const T = {
   },
   en: {
     hello: (n: string) => (n ? `Hi ${n}!` : 'Hi there!'),
-    welcome: 'Your Costa Rica adventure is about to begin. Complete your registration online and on pickup day you just sign and go. 🍃',
+    welcome: 'Your Costa Rica adventure is about to begin. Complete your registration online and on pickup day you just sign and go.',
     tagline: 'The road awaits you!',
-    welcomeGeneral: 'Choose your vehicle and dates, complete your registration and we will confirm your booking on WhatsApp. 🍃',
+    welcomeGeneral: 'Choose your vehicle and dates, complete your registration and we will confirm your booking on WhatsApp.',
     pickTitle: 'Choose your vehicle',
     pickDates: 'Your dates',
     pickPlace: 'Delivery place (optional)',
@@ -221,7 +221,7 @@ const T = {
     doneNext: 'On pickup day',
     doneNext1: 'Bring your original license and ID',
     doneNext2: 'We check the vehicle together and you sign the contract',
-    doneNext3: 'Enjoy Costa Rica! 🦥',
+    doneNext3: 'Enjoy Costa Rica!',
     editData: 'Edit my details',
     whatsapp: 'Message us on WhatsApp',
     notFound: 'This link is not valid or the booking is no longer active. Message us on WhatsApp and we’ll be happy to help.',
@@ -277,6 +277,39 @@ async function prepareFile(file: File): Promise<File> {
 /* Small UI pieces                                                     */
 /* ------------------------------------------------------------------ */
 
+
+/* Line icons drawn for the form (no emojis). */
+const ICONS: Record<string, React.ReactNode> = {
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" /></>,
+  users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.8 2.9-6 6.5-6s6.5 2.2 6.5 6" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2.2.6 3.5 2.6 3.5 5.7" /></>,
+  car: <><path d="M3 13l2-5.2A2 2 0 0 1 6.9 6.5h10.2a2 2 0 0 1 1.9 1.3L21 13" /><rect x="2" y="13" width="20" height="5" rx="1.5" /><circle cx="6.5" cy="18" r="1.8" /><circle cx="17.5" cy="18" r="1.8" /></>,
+  camera: <><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.3l1.5-2.2h7.4L17.2 7h2.3A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" /><circle cx="12" cy="12.8" r="3.6" /></>,
+  pen: <><path d="M4 20l4.2-1 10.6-10.6a2.1 2.1 0 0 0-3-3L5.2 16 4 20z" /><path d="M14 7l3 3" /><path d="M13 20h7" /></>,
+  id: <><rect x="2.5" y="5" width="19" height="14" rx="2" /><circle cx="8.5" cy="11" r="2.3" /><path d="M5 16c.6-1.6 2-2.4 3.5-2.4S11.4 14.4 12 16M14.5 10h4.5M14.5 13.5h3" /></>,
+  license: <><rect x="2.5" y="5" width="19" height="14" rx="2" /><path d="M6 15.5l1.4-3.4a1 1 0 0 1 .9-.6h3.4a1 1 0 0 1 .9.6l1.4 3.4" /><path d="M5.5 15.5h9" /><path d="M16.5 9.5h2.5M16.5 12.5h2.5" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></>,
+  calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
+  pin: <><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></>,
+  lock: <><rect x="4.5" y="10.5" width="15" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></>,
+  alert: <><path d="M12 3.5L2.5 20h19z" /><path d="M12 10v4.5M12 17.3v.2" /></>,
+  chat: <><path d="M4 19.5l1.3-3.8A8 8 0 1 1 8.6 19z" /><path d="M9 10.5c.3 1.6 1.9 3.3 3.6 3.8l1.2-1.1 1.7.8" /></>,
+  doc: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></>,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  right: <path d="M5 12h14M13 6l6 6-6 6" />,
+  left: <path d="M19 12H5M11 6l-6 6 6 6" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  ban: <><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></>,
+  leaf: <><path d="M5 19C5 10 10 5 20 4c-.5 10-5.5 15-14 15z" /><path d="M5 19c3-4 6-7 10-9.5" /></>,
+};
+function Icon({ name, className = 'h-5 w-5' }: { name: keyof typeof ICONS | string; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
 function LeafPattern() {
   // Faint monstera-style line pattern, like the Instagram backgrounds.
   return (
@@ -331,7 +364,7 @@ function Field({
 function StepHeader({ icon, title, sub }: { icon: string; title: string; sub: string }) {
   return (
     <div className="mb-6">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F5E6C8] text-2xl">{icon}</div>
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#9be22f] to-[#5fa52a] text-white shadow-[0_8px_18px_-8px_rgba(95,165,42,.8)]"><Icon name={icon} className="h-6 w-6" /></div>
       <h2 className="font-heading text-[26px] font-bold leading-tight text-[#0f2a1f]">{title}</h2>
       <p className="mt-1 text-[15px] text-[#52796f]">{sub}</p>
     </div>
@@ -353,14 +386,14 @@ function UploadCard({
       <input type="file" accept="image/*,application/pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); e.target.value = ''; }} />
       <div className={`relative flex h-20 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl ${done ? 'bg-white' : 'bg-gradient-to-br from-[#F5E6C8] to-[#fbf4e4]'}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : <span className="text-3xl">{done ? '📄' : '📷'}</span>}
+        {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : <span className="text-[#5fa52a]"><Icon name={done ? 'doc' : 'camera'} className="h-8 w-8" /></span>}
         {state === 'uploading' && (
           <div className="absolute inset-0 flex items-center justify-center bg-white/70">
             <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-[#8CC63F] border-t-transparent" />
           </div>
         )}
         {done && state !== 'uploading' && (
-          <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-xs font-bold text-white shadow">✓</span>
+          <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-xs font-bold text-white shadow"><Icon name="check" className="h-3.5 w-3.5" /></span>
         )}
       </div>
       <div className="min-w-0 flex-1">
@@ -370,7 +403,7 @@ function UploadCard({
         </div>
         <p className="mt-0.5 text-xs text-[#52796f]">{hint}</p>
         <p className={`mt-2 text-sm font-semibold ${done ? 'text-emerald-700' : 'text-[#b8860b]'}`}>
-          {state === 'uploading' ? t.uploading : done ? `✓ ${t.uploaded} · ${t.change}` : `＋ ${t.take}`}
+          {state === 'uploading' ? t.uploading : done ? <span className="inline-flex items-center gap-1"><Icon name="check" className="h-4 w-4" />{t.uploaded} · {t.change}</span> : <span className="inline-flex items-center gap-1"><Icon name="plus" className="h-4 w-4" />{t.take}</span>}
         </p>
       </div>
     </label>
@@ -590,14 +623,14 @@ export default function GuestForm({ token }: { token: string }) {
           </p>
           <span className="shrink-0 rounded-full bg-[#F5E6C8] px-3 py-1 text-xs font-bold text-[#1B4332]">{t.days(nights(data.start, data.end))}</span>
         </div>
-        {data.vehicle.passengers > 0 && <p className="mt-1 text-sm text-[#52796f]">👥 {t.pax(data.vehicle.passengers)} · ⚙️ {t.auto}</p>}
+        {data.vehicle.passengers > 0 && <p className="mt-1 flex items-center gap-3 text-sm text-[#52796f]"><span className="inline-flex items-center gap-1"><Icon name="users" className="h-4 w-4" />{t.pax(data.vehicle.passengers)}</span><span className="inline-flex items-center gap-1"><Icon name="gear" className="h-4 w-4" />{t.auto}</span></p>}
         <div className="mt-4 flex items-center gap-2">
           {([
             [t.pickup, data.start, data.pickupTime],
             [t.ret, data.end, data.returnTime],
           ] as const).map(([label, d, time], i) => (
             <div key={label} className="contents">
-              {i === 1 && <span className="text-lg text-[#8CC63F]">→</span>}
+              {i === 1 && <span className="text-[#8CC63F]"><Icon name="right" className="h-5 w-5" /></span>}
               <div className="flex-1 rounded-2xl bg-[#FAFAF7] px-3 py-2.5">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-[#52796f]">{label}</p>
                 <p className="text-[15px] font-bold text-[#1B4332]">{fmtDate(d, lang)}</p>
@@ -606,7 +639,7 @@ export default function GuestForm({ token }: { token: string }) {
             </div>
           ))}
         </div>
-        {data.place && <p className="mt-3 text-sm text-[#1f2a24]">📍 <span className="text-[#52796f]">{t.place}:</span> <b>{data.place}</b></p>}
+        {data.place && <p className="mt-3 flex items-center gap-1.5 text-sm text-[#1f2a24]"><Icon name="pin" className="h-4 w-4 shrink-0 text-[#5fa52a]" /><span className="text-[#52796f]">{t.place}:</span> <b>{data.place}</b></p>}
       </div>
     </div>
   );
@@ -667,7 +700,7 @@ export default function GuestForm({ token }: { token: string }) {
           <div className="relative mx-auto mt-9 max-w-xl px-5">
             {done ? (
               <>
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#8CC63F] text-3xl font-bold text-[#0f2a1f] shadow-[0_0_0_8px_rgba(140,198,63,0.25)]" style={{ animation: 'slothpop .55s ease-out' }}>✓</div>
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#8CC63F] text-3xl font-bold text-[#0f2a1f] shadow-[0_0_0_8px_rgba(140,198,63,0.25)]" style={{ animation: 'slothpop .55s ease-out' }}><Icon name="check" className="h-8 w-8" /></div>
                 <h1 className="font-heading text-[34px] font-bold leading-tight">{data.status === 'pendiente' ? t.pendingTitle : t.doneTitle}</h1>
                 <p className="mt-1 font-[family-name:var(--font-script)] text-[26px] leading-none text-[#b6f05a]">{t.tagline}</p>
                 <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/80">{data.status === 'pendiente' ? t.pendingText(first) : t.doneText(first)}</p>
@@ -676,7 +709,7 @@ export default function GuestForm({ token }: { token: string }) {
               <>
                 <div className="relative -ml-5 mr-24 sm:mr-36">
                   <div className="rounded-r-[26px] bg-gradient-to-r from-[#9be22f] via-[#8CC63F] to-[#6fb52c] py-3 pl-5 pr-4 shadow-[0_14px_30px_-12px_rgba(0,0,0,.5)]">
-                    <h1 className="grunge font-heading text-[30px] font-extrabold uppercase leading-[1.05] tracking-tight text-white sm:text-[38px]">{t.hello(first)}</h1>
+                    <h1 className="grunge font-heading text-[30px] font-extrabold uppercase leading-[1.05] tracking-tight text-white sm:text-[38px]">{general ? t.pickTitle : t.hello(first)}</h1>
                   </div>
                 </div>
                 <p className="mt-3 font-[family-name:var(--font-script)] text-[26px] leading-none text-[#b6f05a] [text-shadow:0_2px_8px_rgba(0,0,0,.35)]">{t.tagline}</p>
@@ -696,9 +729,9 @@ export default function GuestForm({ token }: { token: string }) {
         )}
         {notFound && (
           <div className="space-y-4 rounded-[28px] bg-white p-7 text-center shadow-xl">
-            <p className="text-5xl">🦥</p>
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#eef6e4] text-[#5fa52a]"><Icon name="leaf" className="h-8 w-8" /></div>
             <p className="text-[#1f2a24]">{t.notFound}</p>
-            <a href={WHATSAPP} className="inline-block rounded-full bg-[#25D366] px-6 py-3.5 font-semibold text-white">💬 {t.whatsapp}</a>
+            <a href={WHATSAPP} className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-6 py-3.5 font-semibold text-white"><Icon name="chat" className="h-5 w-5" />{t.whatsapp}</a>
           </div>
         )}
 
@@ -714,7 +747,7 @@ export default function GuestForm({ token }: { token: string }) {
                 </div>
               ))}
             </div>
-            <a href={WHATSAPP} className="flex items-center justify-center gap-2 rounded-full bg-[#25D366] py-4 font-semibold text-white shadow-lg shadow-[#25D366]/25">💬 {t.whatsapp}</a>
+            <a href={WHATSAPP} className="flex items-center justify-center gap-2 rounded-full bg-[#25D366] py-4 font-semibold text-white shadow-lg shadow-[#25D366]/25"><Icon name="chat" className="h-5 w-5" />{t.whatsapp}</a>
             <button type="button" onClick={() => { setDone(false); go(steps[steps.length - 1]); }} className="w-full rounded-full py-3 text-sm font-semibold text-[#52796f] underline-offset-4 hover:underline">{t.editData}</button>
           </div>
         )}
@@ -722,7 +755,7 @@ export default function GuestForm({ token }: { token: string }) {
         {data && general && !done && step === 0 && (
           <div className="space-y-4">
             <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
-              <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[#52796f]">📅 {t.pickDates}</p>
+              <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[#52796f] flex items-center gap-1.5"><Icon name="calendar" className="h-4 w-4" />{t.pickDates}</p>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t.pickup} type="date" value={pick.start} onChange={(v) => { setPick((p) => ({ ...p, start: v, end: p.end && p.end <= v ? '' : p.end })); setError(''); }} required invalid={tried && !isDate(pick.start)} />
                 <Field label={t.ret} type="date" value={pick.end} onChange={(v) => { setPick((p) => ({ ...p, end: v })); setError(''); }} required invalid={tried && !pickOk} />
@@ -732,11 +765,11 @@ export default function GuestForm({ token }: { token: string }) {
               <div className="mt-3">
                 <Field label={t.pickPlace} value={pick.place} onChange={(v) => setPick((p) => ({ ...p, place: v }))} placeholder={t.pickPlacePh} />
               </div>
-              {pickOk && <p className="mt-3 text-sm font-semibold text-[#1B4332]">🗓️ {fmtDate(pick.start, lang)} → {fmtDate(pick.end, lang)} · {t.days(nights(pick.start, pick.end))}</p>}
+              {pickOk && <p className="mt-3 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[#1B4332]"><Icon name="calendar" className="h-4 w-4 text-[#5fa52a]" />{fmtDate(pick.start, lang)}<Icon name="right" className="h-4 w-4 text-[#8CC63F]" />{fmtDate(pick.end, lang)} · {t.days(nights(pick.start, pick.end))}</p>}
             </div>
 
             <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
-              <p className="mb-1 text-xs font-bold uppercase tracking-widest text-[#52796f]">🚗 {t.pickCar}</p>
+              <p className="mb-1 text-xs font-bold uppercase tracking-widest text-[#52796f] flex items-center gap-1.5"><Icon name="car" className="h-4 w-4" />{t.pickCar}</p>
               {!pickOk && <p className="mb-3 text-sm text-[#52796f]">{t.pickNeedDates}</p>}
               <div className="mt-3 grid grid-cols-2 gap-3">
                 {(data.fleet ?? []).map((v) => {
@@ -758,11 +791,11 @@ export default function GuestForm({ token }: { token: string }) {
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={v.image} alt={v.name} className="absolute inset-x-0 bottom-1 mx-auto h-[78%] w-full object-contain object-bottom px-2 mix-blend-multiply" />
                         )}
-                        {on && <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#8CC63F] text-xs font-bold text-[#0f2a1f]">✓</span>}
+                        {on && <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#8CC63F] text-[#0f2a1f]"><Icon name="check" className="h-3.5 w-3.5" /></span>}
                       </div>
                       <div className="px-3 pb-3">
                         <p className="text-[15px] font-bold leading-tight text-[#0f2a1f]">{v.name}</p>
-                        <p className="mt-0.5 text-xs text-[#52796f]">{off ? `⛔ ${t.unavailable}` : `👥 ${t.pax(v.passengers)}`}</p>
+                        <p className="mt-0.5 flex items-center gap-1 text-xs text-[#52796f]"><Icon name={off ? 'ban' : 'users'} className="h-3.5 w-3.5" />{off ? t.unavailable : t.pax(v.passengers)}</p>
                       </div>
                     </button>
                   );
@@ -778,9 +811,9 @@ export default function GuestForm({ token }: { token: string }) {
             <div className="rounded-[28px] bg-white p-5 shadow-sm">
               <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[#52796f]">{t.youNeed}</p>
               <div className="grid grid-cols-3 gap-2 text-center">
-                {[['🪪', t.needDoc], ['🚗', t.needLicense], ['⏱️', t.needTime]].map(([i, l]) => (
+                {[['id', t.needDoc], ['license', t.needLicense], ['clock', t.needTime]].map(([i, l]) => (
                   <div key={l} className="rounded-2xl bg-[#FAFAF7] px-2 py-3">
-                    <div className="text-2xl">{i}</div>
+                    <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#eef6e4] text-[#5fa52a]"><Icon name={i} className="h-5 w-5" /></div>
                     <div className="mt-1 text-xs font-medium leading-snug text-[#1f2a24]">{l}</div>
                   </div>
                 ))}
@@ -791,7 +824,7 @@ export default function GuestForm({ token }: { token: string }) {
 
         {data && !done && step === 1 && (
           <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
-            <StepHeader icon="👤" title={t.s1} sub={t.s1sub} />
+            <StepHeader icon="user" title={t.s1} sub={t.s1sub} />
             <div className="space-y-3">
               <Field label={t.fullName} value={f.fullName ?? ''} onChange={set('fullName')} required invalid={need('fullName')} autoComplete="name" />
               <div className="flex gap-1.5 rounded-2xl bg-[#efeadf] p-1.5">
@@ -806,7 +839,7 @@ export default function GuestForm({ token }: { token: string }) {
                 <Field label={t.nationality} value={f.nationality ?? ''} onChange={set('nationality')} required invalid={need('nationality')} autoComplete="country-name" />
                 <Field label={t.birthDate} type="date" value={f.birthDate ?? ''} onChange={set('birthDate')} required invalid={tried && !isDate(f.birthDate)} autoComplete="bday" />
               </div>
-              {under25 && <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">⚠️ {t.under25}</p>}
+              {under25 && <p className="flex gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900"><Icon name="alert" className="h-5 w-5 shrink-0" />{t.under25}</p>}
               <Field label={t.phone} type="tel" value={f.phone ?? ''} onChange={set('phone')} required invalid={need('phone')} autoComplete="tel" inputMode="tel" />
               <Field label={t.email} type="email" value={f.email ?? ''} onChange={set('email')} required invalid={tried && !isEmail(f.email)} autoComplete="email" inputMode="email" />
               <Field label={t.address} value={f.address ?? ''} onChange={set('address')} placeholder={t.addressPh} />
@@ -817,33 +850,33 @@ export default function GuestForm({ token }: { token: string }) {
 
         {data && !done && step === 2 && (
           <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
-            <StepHeader icon="🚗" title={t.s2} sub={t.s2sub} />
+            <StepHeader icon="license" title={t.s2} sub={t.s2sub} />
             <div className="space-y-3">
               <Field label={t.licenseNumber} value={f.licenseNumber ?? ''} onChange={set('licenseNumber')} required invalid={need('licenseNumber')} />
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t.licenseCountry} value={f.licenseCountry ?? ''} onChange={set('licenseCountry')} />
                 <Field label={t.licenseExpiry} type="date" value={f.licenseExpiry ?? ''} onChange={set('licenseExpiry')} required invalid={tried && !isDate(f.licenseExpiry)} />
               </div>
-              {expired && <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">⚠️ {t.licenseExpired}</p>}
+              {expired && <p className="flex gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900"><Icon name="alert" className="h-5 w-5 shrink-0" />{t.licenseExpired}</p>}
             </div>
           </div>
         )}
 
         {data && !done && step === 3 && (
           <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
-            <StepHeader icon="📸" title={t.s3} sub={t.s3sub} />
+            <StepHeader icon="camera" title={t.s3} sub={t.s3sub} />
             <div className="space-y-3">
               <UploadCard t={t} title={t.docPhoto} hint={t.docHint} badge={t.required} required done={files.doc} state={up.doc} preview={previews.doc} onPick={(x) => upload('doc', x)} />
               <UploadCard t={t} title={t.licensePhoto} hint={t.licenseHint} badge={t.required} required done={files.license} state={up.license} preview={previews.license} onPick={(x) => upload('license', x)} />
               <UploadCard t={t} title={t.receiptPhoto} hint={t.receiptHint} badge={t.optional} required={false} done={files.receipt} state={up.receipt} preview={previews.receipt} onPick={(x) => upload('receipt', x)} />
-              <p className="flex gap-2 rounded-2xl bg-[#eef4f0] px-4 py-3 text-xs leading-relaxed text-[#1B4332]"><span>🔒</span><span>{t.privacy}</span></p>
+              <p className="flex gap-2 rounded-2xl bg-[#eef4f0] px-4 py-3 text-xs leading-relaxed text-[#1B4332]"><Icon name="lock" className="h-4 w-4 shrink-0" /><span>{t.privacy}</span></p>
             </div>
           </div>
         )}
 
         {data && !done && step === 4 && (
           <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
-            <StepHeader icon="✍️" title={t.s4} sub={t.s4sub} />
+            <StepHeader icon="pen" title={t.s4} sub={t.s4sub} />
             <div className="space-y-3">
               <ReviewBlock
                 t={t}
@@ -867,9 +900,9 @@ export default function GuestForm({ token }: { token: string }) {
                   title={t.reviewDocs}
                   onEdit={() => go(3)}
                   rows={[
-                    [t.docPhoto, files.doc ? `✓ ${t.uploaded}` : '—'],
-                    [t.licensePhoto, files.license ? `✓ ${t.uploaded}` : '—'],
-                    [t.receiptPhoto, files.receipt ? `✓ ${t.uploaded}` : '—'],
+                    [t.docPhoto, files.doc ? t.uploaded : '—'],
+                    [t.licensePhoto, files.license ? t.uploaded : '—'],
+                    [t.receiptPhoto, files.receipt ? t.uploaded : '—'],
                   ]}
                 />
               )}
@@ -897,7 +930,7 @@ export default function GuestForm({ token }: { token: string }) {
 
         {data && (
           <footer className="pt-10 text-center text-xs leading-relaxed text-white/75 [text-shadow:0_1px_4px_rgba(0,0,0,.4)]">
-            <p className="font-semibold text-white">Sloth Rent a Car 🦥🍃</p>
+            <p className="font-semibold text-white">Sloth Rent a Car</p>
             <p>Turrialba, Ruta 10, Plaza Nuri · <a className="underline" href={WHATSAPP}>WhatsApp +506 7189 6080</a></p>
           </footer>
         )}
@@ -907,11 +940,11 @@ export default function GuestForm({ token }: { token: string }) {
       {data && !done && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#0b3d1f]/75 px-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
           <div className="mx-auto max-w-xl">
-            {error && <p className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">⚠️ {error}</p>}
+            {error && <p className="mb-2 flex gap-2 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700"><Icon name="alert" className="h-5 w-5 shrink-0" />{error}</p>}
             <div className="flex gap-2">
               {step > 0 && (
                 <button type="button" aria-label={t.back} onClick={() => go(stepIndex > 0 ? steps[stepIndex - 1] : 0)} className="rounded-full border border-white/25 px-5 py-4 text-base font-semibold text-white">
-                  ←
+                  <Icon name="left" className="h-5 w-5" />
                 </button>
               )}
               <button
@@ -920,7 +953,7 @@ export default function GuestForm({ token }: { token: string }) {
                 onClick={step === 0 ? (general ? startGeneral : () => go(steps[0])) : step === 4 ? submit : next}
                 className="flex-1 rounded-full bg-[#8CC63F] py-4 text-base font-bold text-[#0f2a1f] shadow-[0_10px_25px_-8px_rgba(140,198,63,.55)] transition active:scale-[0.99] disabled:opacity-60"
               >
-                {step === 0 ? (general ? (busy ? t.sending : `${t.continue} →`) : `${t.start} →`) : step === 4 ? (busy ? t.sending : `${t.submit} ✓`) : `${t.continue} →`}
+                <span className="inline-flex items-center justify-center gap-2">{step === 0 ? (general ? (busy ? t.sending : t.continue) : t.start) : step === 4 ? (busy ? t.sending : t.submit) : t.continue}{!busy && <Icon name={step === 4 ? 'check' : 'right'} className="h-5 w-5" />}</span>
               </button>
             </div>
           </div>
