@@ -26,6 +26,7 @@ export interface Reservation {
   formSentAt?: string;
   checkin?: GuestCheckin;
   guestFiles?: GuestFiles;
+  source?: 'web'; // created by the guest from the general form link
 }
 
 export interface GuestCheckin {

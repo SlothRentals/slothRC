@@ -26,8 +26,7 @@ function fail(e: unknown) {
 export async function GET(req: Request) {
   if (!(await isRequestAuthorized(req))) return unauthorized();
   try {
-    const all = await listReservations();
-    await cleanupOldDocs(all);
+    const all = await cleanupOldDocs(await listReservations());
     return Response.json({ reservations: all }, { headers: noStore });
   } catch (e) {
     return fail(e);

@@ -21,6 +21,9 @@ interface Summary {
   checkin: Record<string, string> | null;
   files: Record<Kind, boolean>;
   uploads: boolean;
+  general?: boolean;
+  today?: string;
+  fleet?: { slug: string; name: string; year: number; image: string; passengers: number; available: boolean }[];
 }
 
 const T = {
@@ -28,6 +31,19 @@ const T = {
     hello: (n: string) => (n ? `¡Hola, ${n}!` : '¡Hola!'),
     welcome: 'Su aventura en Costa Rica está por empezar. Complete su registro en línea y el día del retiro solo firma y se va. 🍃',
     tagline: '¡El camino te espera!',
+    welcomeGeneral: 'Elija su vehículo y sus fechas, complete su registro y le confirmamos la reserva por WhatsApp. 🍃',
+    pickTitle: 'Elija su vehículo',
+    pickDates: 'Sus fechas',
+    pickPlace: 'Lugar de entrega (opcional)',
+    pickPlacePh: 'Ej.: Turrialba, aeropuerto SJO, su hotel…',
+    pickCar: 'Su vehículo',
+    pickNeedDates: 'Elija primero las fechas para ver qué vehículos están libres.',
+    pickMissing: 'Elija las fechas (la devolución después del retiro) y un vehículo.',
+    notAvailable: 'Ese vehículo ya no está libre en esas fechas. Elija otro u otras fechas.',
+    unavailable: 'No disponible',
+    pickPerDay: 'por día',
+    pendingTitle: '¡Solicitud recibida!',
+    pendingText: (n: string) => `Gracias${n ? `, ${n}` : ''}. Revisamos la disponibilidad y le escribimos por WhatsApp para confirmar su reserva. ¡Pura vida!`,
     youNeed: 'Tenga a mano',
     needDoc: 'Su cédula o pasaporte',
     needLicense: 'Su licencia de conducir',
@@ -38,6 +54,7 @@ const T = {
     stepOf: (a: number, b: number) => `Paso ${a} de ${b}`,
     yourBooking: 'Su reserva',
     pickup: 'Retiro',
+    time: 'Hora',
     ret: 'Devolución',
     place: 'Entrega',
     days: (d: number) => `${d} ${d === 1 ? 'día' : 'días'}`,
@@ -115,6 +132,19 @@ const T = {
     hello: (n: string) => (n ? `Hi ${n}!` : 'Hi there!'),
     welcome: 'Your Costa Rica adventure is about to begin. Complete your registration online and on pickup day you just sign and go. 🍃',
     tagline: 'The road awaits you!',
+    welcomeGeneral: 'Choose your vehicle and dates, complete your registration and we will confirm your booking on WhatsApp. 🍃',
+    pickTitle: 'Choose your vehicle',
+    pickDates: 'Your dates',
+    pickPlace: 'Delivery place (optional)',
+    pickPlacePh: 'E.g. Turrialba, SJO airport, your hotel…',
+    pickCar: 'Your vehicle',
+    pickNeedDates: 'Choose your dates first to see which vehicles are free.',
+    pickMissing: 'Choose your dates (return after pickup) and a vehicle.',
+    notAvailable: 'That vehicle is no longer free on those dates. Please choose another one or other dates.',
+    unavailable: 'Not available',
+    pickPerDay: 'per day',
+    pendingTitle: 'Request received!',
+    pendingText: (n: string) => `Thank you${n ? `, ${n}` : ''}. We will check availability and message you on WhatsApp to confirm your booking. Pura vida!`,
     youNeed: 'Have ready',
     needDoc: 'Your passport or ID',
     needLicense: 'Your driver’s license',
@@ -125,6 +155,7 @@ const T = {
     stepOf: (a: number, b: number) => `Step ${a} of ${b}`,
     yourBooking: 'Your booking',
     pickup: 'Pickup',
+    time: 'Time',
     ret: 'Return',
     place: 'Delivery',
     days: (d: number) => `${d} ${d === 1 ? 'day' : 'days'}`,
@@ -202,6 +233,7 @@ const T = {
 type Strings = (typeof T)['es'];
 
 const WHATSAPP = 'https://wa.me/50671896080';
+const GENERAL = 'nuevo';
 
 function fmtDate(iso: string, lang: Lang) {
   if (!iso) return '';
@@ -383,20 +415,73 @@ export default function GuestForm({ token }: { token: string }) {
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
   const t = T[lang];
+  const [tok, setTok] = useState(token);
+  const [pick, setPick] = useState({ vehicle: '', start: '', end: '', pickupTime: '09:00', returnTime: '09:00', place: '' });
+  const [avail, setAvail] = useState<Record<string, boolean>>({});
+  const general = Boolean(data?.general);
+  const pickOk = isDate(pick.start) && isDate(pick.end) && pick.start < pick.end;
 
+  // General link: refresh which vehicles are free when the dates change.
   useEffect(() => {
-    fetch(`/api/registro/${encodeURIComponent(token)}${typeof window !== 'undefined' ? window.location.search : ''}`, { cache: 'no-store' })
+    if (!general || !pickOk) return;
+    const ctl = new AbortController();
+    fetch(`/api/registro/${GENERAL}?from=${pick.start}&to=${pick.end}`, { cache: 'no-store', signal: ctl.signal })
+      .then((r) => r.json())
+      .then((d: Summary) => setAvail(Object.fromEntries((d.fleet ?? []).map((v) => [v.slug, v.available]))))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [general, pickOk, pick.start, pick.end]);
+
+  const loadSummary = (k: string) =>
+    fetch(`/api/registro/${encodeURIComponent(k)}${typeof window !== 'undefined' ? window.location.search : ''}`, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) throw new Error('nf');
         const d = (await res.json()) as Summary;
         setData(d);
-        setLang(d.lang);
-        setFiles(d.files);
-        setDone(d.submitted);
-        setF({ docType: 'cedula', fullName: d.customer, email: d.email, phone: d.phone, ...(d.checkin ?? {}) });
-      })
-      .catch(() => setNotFound(true));
+        if (!d.general) {
+          setLang(d.lang);
+          setFiles(d.files);
+          setDone(d.submitted);
+        }
+        if (!d.general) setF((x) => ({ docType: 'cedula', ...x, ...(d.customer ? { fullName: d.customer } : {}), ...(d.email ? { email: d.email } : {}), ...(d.phone ? { phone: d.phone } : {}), ...(d.checkin ?? {}) }));
+        return d;
+      });
+
+  useEffect(() => {
+    loadSummary(token).catch(() => setNotFound(true));
   }, [token]);
+
+  // General link: create the pending booking, then continue with its own private form.
+  const startGeneral = async () => {
+    setError('');
+    if (!pickOk || !pick.vehicle || avail[pick.vehicle] === false) {
+      setTried(true);
+      return setError(avail[pick.vehicle] === false ? t.notAvailable : t.pickMissing);
+    }
+    setBusy(true);
+    const res = await fetch(`/api/registro/${GENERAL}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...pick, lang }),
+    }).catch(() => null);
+    const d = await res?.json().catch(() => ({}));
+    if (!res?.ok || !d?.token) {
+      setBusy(false);
+      if (res?.status === 409) setAvail((a) => ({ ...a, [pick.vehicle]: false }));
+      return setError(res?.status === 409 ? t.notAvailable : res?.status === 400 ? t.pickMissing : t.error);
+    }
+    window.history.replaceState(null, '', `/registro/${d.token}`);
+    setTok(d.token);
+    try {
+      const sum = await loadSummary(d.token);
+      setLang(lang);
+      setBusy(false);
+      if (sum) go(1);
+    } catch {
+      setBusy(false);
+      setError(t.error);
+    }
+  };
 
   const steps = useMemo(() => (data?.uploads ? [1, 2, 3, 4] : [1, 2, 4]), [data?.uploads]);
   const stepIndex = steps.indexOf(step);
@@ -443,7 +528,7 @@ export default function GuestForm({ token }: { token: string }) {
     }
     const body = new FormData();
     body.append('file', file);
-    const res = await fetch(`/api/registro/${encodeURIComponent(token)}/upload?kind=${kind}`, { method: 'POST', body }).catch(() => null);
+    const res = await fetch(`/api/registro/${encodeURIComponent(tok)}/upload?kind=${kind}`, { method: 'POST', body }).catch(() => null);
     if (!res?.ok) {
       setUp((u) => ({ ...u, [kind]: 'error' }));
       return setError(res?.status === 413 ? t.tooBig : res?.status === 400 ? t.badType : t.error);
@@ -465,7 +550,7 @@ export default function GuestForm({ token }: { token: string }) {
       return setError(t.missing);
     }
     setBusy(true);
-    const res = await fetch(`/api/registro/${encodeURIComponent(token)}`, {
+    const res = await fetch(`/api/registro/${encodeURIComponent(tok)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...f, lang, accept }),
@@ -484,7 +569,7 @@ export default function GuestForm({ token }: { token: string }) {
   const hero = step === 0 || done || !data;
   const uploading = up.doc === 'uploading' || up.license === 'uploading' || up.receipt === 'uploading';
 
-  const bookingCard = data && (
+  const bookingCard = data && !data.general && (
     <div className="overflow-hidden rounded-[28px] bg-white shadow-[0_20px_50px_-20px_rgba(15,42,31,0.35)]">
       <div className="relative h-56 overflow-hidden bg-white">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -583,9 +668,9 @@ export default function GuestForm({ token }: { token: string }) {
             {done ? (
               <>
                 <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#8CC63F] text-3xl font-bold text-[#0f2a1f] shadow-[0_0_0_8px_rgba(140,198,63,0.25)]" style={{ animation: 'slothpop .55s ease-out' }}>✓</div>
-                <h1 className="font-heading text-[34px] font-bold leading-tight">{t.doneTitle}</h1>
+                <h1 className="font-heading text-[34px] font-bold leading-tight">{data.status === 'pendiente' ? t.pendingTitle : t.doneTitle}</h1>
                 <p className="mt-1 font-[family-name:var(--font-script)] text-[26px] leading-none text-[#b6f05a]">{t.tagline}</p>
-                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/80">{t.doneText(first)}</p>
+                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/80">{data.status === 'pendiente' ? t.pendingText(first) : t.doneText(first)}</p>
               </>
             ) : (
               <>
@@ -595,7 +680,7 @@ export default function GuestForm({ token }: { token: string }) {
                   </div>
                 </div>
                 <p className="mt-3 font-[family-name:var(--font-script)] text-[26px] leading-none text-[#b6f05a] [text-shadow:0_2px_8px_rgba(0,0,0,.35)]">{t.tagline}</p>
-                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/85">{t.welcome}</p>
+                <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/85">{general ? t.welcomeGeneral : t.welcome}</p>
               </>
             )}
           </div>
@@ -634,7 +719,60 @@ export default function GuestForm({ token }: { token: string }) {
           </div>
         )}
 
-        {data && !done && step === 0 && (
+        {data && general && !done && step === 0 && (
+          <div className="space-y-4">
+            <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
+              <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[#52796f]">📅 {t.pickDates}</p>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t.pickup} type="date" value={pick.start} onChange={(v) => { setPick((p) => ({ ...p, start: v, end: p.end && p.end <= v ? '' : p.end })); setError(''); }} required invalid={tried && !isDate(pick.start)} />
+                <Field label={t.ret} type="date" value={pick.end} onChange={(v) => { setPick((p) => ({ ...p, end: v })); setError(''); }} required invalid={tried && !pickOk} />
+                <Field label={`${t.pickup} · ${t.time}`} type="time" value={pick.pickupTime} onChange={(v) => setPick((p) => ({ ...p, pickupTime: v }))} />
+                <Field label={`${t.ret} · ${t.time}`} type="time" value={pick.returnTime} onChange={(v) => setPick((p) => ({ ...p, returnTime: v }))} />
+              </div>
+              <div className="mt-3">
+                <Field label={t.pickPlace} value={pick.place} onChange={(v) => setPick((p) => ({ ...p, place: v }))} placeholder={t.pickPlacePh} />
+              </div>
+              {pickOk && <p className="mt-3 text-sm font-semibold text-[#1B4332]">🗓️ {fmtDate(pick.start, lang)} → {fmtDate(pick.end, lang)} · {t.days(nights(pick.start, pick.end))}</p>}
+            </div>
+
+            <div className="rounded-[28px] bg-white/95 p-5 shadow-[0_25px_60px_-20px_rgba(0,0,0,.55)] backdrop-blur">
+              <p className="mb-1 text-xs font-bold uppercase tracking-widest text-[#52796f]">🚗 {t.pickCar}</p>
+              {!pickOk && <p className="mb-3 text-sm text-[#52796f]">{t.pickNeedDates}</p>}
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                {(data.fleet ?? []).map((v) => {
+                  const off = pickOk && avail[v.slug] === false;
+                  const on = pick.vehicle === v.slug;
+                  return (
+                    <button
+                      key={v.slug}
+                      type="button"
+                      disabled={off}
+                      onClick={() => { setPick((p) => ({ ...p, vehicle: v.slug })); setError(''); }}
+                      className={`relative overflow-hidden rounded-3xl border-2 bg-white text-left transition ${on ? 'border-[#8CC63F] shadow-[0_0_0_4px_rgba(140,198,63,.25)]' : 'border-[#ece6d9]'} ${off ? 'opacity-45 grayscale' : 'active:scale-[0.98]'}`}
+                    >
+                      <div className="relative h-24 overflow-hidden">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/images/registro/bosque.jpg" alt="" aria-hidden="true" className="absolute inset-x-0 top-0 h-[80%] w-full object-cover [mask-image:linear-gradient(180deg,#000_30%,transparent_100%)]" />
+                        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-b from-transparent to-white" />
+                        {v.image && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={v.image} alt={v.name} className="absolute inset-x-0 bottom-1 mx-auto h-[78%] w-full object-contain object-bottom px-2 mix-blend-multiply" />
+                        )}
+                        {on && <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#8CC63F] text-xs font-bold text-[#0f2a1f]">✓</span>}
+                      </div>
+                      <div className="px-3 pb-3">
+                        <p className="text-[15px] font-bold leading-tight text-[#0f2a1f]">{v.name}</p>
+                        <p className="mt-0.5 text-xs text-[#52796f]">{off ? `⛔ ${t.unavailable}` : `👥 ${t.pax(v.passengers)}`}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {data && !general && !done && step === 0 && (
           <div className="space-y-4">
             {bookingCard}
             <div className="rounded-[28px] bg-white p-5 shadow-sm">
@@ -779,10 +917,10 @@ export default function GuestForm({ token }: { token: string }) {
               <button
                 type="button"
                 disabled={busy || uploading}
-                onClick={step === 0 ? () => go(steps[0]) : step === 4 ? submit : next}
+                onClick={step === 0 ? (general ? startGeneral : () => go(steps[0])) : step === 4 ? submit : next}
                 className="flex-1 rounded-full bg-[#8CC63F] py-4 text-base font-bold text-[#0f2a1f] shadow-[0_10px_25px_-8px_rgba(140,198,63,.55)] transition active:scale-[0.99] disabled:opacity-60"
               >
-                {step === 0 ? `${t.start} →` : step === 4 ? (busy ? t.sending : `${t.submit} ✓`) : `${t.continue} →`}
+                {step === 0 ? (general ? (busy ? t.sending : `${t.continue} →`) : `${t.start} →`) : step === 4 ? (busy ? t.sending : `${t.submit} ✓`) : `${t.continue} →`}
               </button>
             </div>
           </div>
