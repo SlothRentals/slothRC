@@ -1,3 +1,4 @@
+import { DEMO_TOKEN } from '@/lib/panel/registro';
 import { ALLOWED_TYPES, DOC_KINDS, MAX_BYTES, deleteDocs, saveDoc, uploadsAvailable, type DocKind } from '@/lib/panel/files';
 import { findByFormToken, getReservation, saveReservation } from '@/lib/panel/store';
 
@@ -7,6 +8,7 @@ const noStore = { 'Cache-Control': 'no-store' };
 // Guest uploads one document at a time (the page shrinks photos first).
 export async function POST(req: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
+  if (token === DEMO_TOKEN) return Response.json({ ok: true }, { headers: noStore });
   const found = await findByFormToken(token);
   if (!found || found.status === 'cancelada') return Response.json({ error: 'not_found' }, { status: 404, headers: noStore });
   if (!uploadsAvailable()) return Response.json({ error: 'uploads_unavailable' }, { status: 503, headers: noStore });
