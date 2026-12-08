@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { fleet } from '@/lib/fleet';
+import { fleet, guestName } from '@/lib/panel/fleet';
 import { cn, formatCRC } from '@/lib/utils';
 import type { Reservation } from '@/lib/panel/types';
 import { buildQuotePdf, quoteTotals, type QuoteInput } from '@/lib/panel/quotePdf';
@@ -859,7 +859,8 @@ function QuoteTab({ config, onBook }: { config: PanelConfig | null; onBook: (d: 
   const [msg, setMsg] = useState('');
   const set = <K extends keyof typeof q>(k: K, v: (typeof q)[K]) => setQ((x) => ({ ...x, [k]: v }));
 
-  const vehicle = fleet.find((v) => v.slug === q.slug)!;
+  const unit = fleet.find((v) => v.slug === q.slug)!;
+  const vehicle = { ...unit, name: guestName(unit) }; // guests never see the internal unit name
   const days = q.end > q.start ? rentalDays(q.start, q.end) : 1;
   const input_: QuoteInput = {
     number: `SL-${today.replace(/-/g, '').slice(2)}-${(q.customer.trim().split(/\s+/)[0] || 'CLI').slice(0, 4).toUpperCase()}`,

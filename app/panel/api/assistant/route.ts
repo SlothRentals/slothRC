@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { isRequestAuthorized } from '@/lib/panel/auth';
 import { listReservations } from '@/lib/panel/store';
-import { fleet } from '@/lib/fleet';
+import { fleet } from '@/lib/panel/fleet';
 import { addDays, todayCR } from '@/lib/panel/dates';
 
 export const dynamic = 'force-dynamic';

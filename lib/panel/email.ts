@@ -1,5 +1,5 @@
 import type { Reservation } from './types';
-import { fleet } from '@/lib/fleet';
+import { fleet, guestName } from '@/lib/panel/fleet';
 import { formatCRC } from '@/lib/utils';
 import { rentalDays } from './dates';
 
@@ -207,7 +207,7 @@ export function reservationEmail(r: Reservation, formLink?: string) {
   const v = fleet.find((f) => f.slug === r.vehicle);
   const confirmed = r.status === 'confirmada';
   const name = esc(firstName(r.customer || ''));
-  const vehicleName = esc(v ? v.name : r.vehicle);
+  const vehicleName = esc(v ? guestName(v) : r.vehicle);
   const days = rentalDays(r.start, r.end);
   const place = esc(r.place || 'Turrialba, Plaza Nuri');
   const balance = Math.max(0, (r.total || 0) - (r.advance || 0));
@@ -284,8 +284,8 @@ ${button(MAPS, `📍 ${t.map}`, C.sand, C.green)}
 <div style="font-size:15px;font-weight:bold;color:${C.green};margin-top:2px">${t.team} 🦥🍃</div>
 </td></tr>`;
 
-  const subject = `${confirmed ? '✅' : '🦥'} ${confirmed ? t.subjectConfirmed : t.subjectPending} · ${v?.name ?? 'Sloth Rent a Car'} · ${fmtShort(r.start, lang)} – ${fmtShort(r.end, lang)} | Sloth Rent a Car`;
-  const preheader = `${confirmed ? t.confirmedTitle : t.pendingTitle} · ${code} · ${v?.name ?? ''}`;
+  const subject = `${confirmed ? '✅' : '🦥'} ${confirmed ? t.subjectConfirmed : t.subjectPending} · ${v ? guestName(v) : 'Sloth Rent a Car'} · ${fmtShort(r.start, lang)} – ${fmtShort(r.end, lang)} | Sloth Rent a Car`;
+  const preheader = `${confirmed ? t.confirmedTitle : t.pendingTitle} · ${code} · ${v ? guestName(v) : ''}`;
   return { subject, html: layout(inner, preheader, lang) };
 }
 

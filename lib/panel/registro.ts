@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto';
 import { siteUrl } from './email';
 import { addDays, todayCR } from './dates';
 import { deleteDocs, uploadsAvailable } from './files';
-import { fleet } from '@/lib/fleet';
+import { fleet, guestName, unitsOf } from '@/lib/panel/fleet';
 import { deleteReservation, saveReservation } from './store';
 import type { Reservation } from './types';
 
@@ -53,7 +53,7 @@ export function publicSummary(r: Reservation) {
     email: r.email,
     phone: r.phone,
     lang: r.lang === 'en' ? 'en' : 'es',
-    vehicle: v ? { name: v.name, year: v.year, image: v.image, passengers: v.passengers } : { name: r.vehicle, year: 0, image: '', passengers: 0 },
+    vehicle: v ? { name: guestName(v), year: v.year, image: v.image, passengers: v.passengers } : { name: r.vehicle, year: 0, image: '', passengers: 0 },
     start: r.start,
     end: r.end,
     pickupTime: r.pickupTime || '',
@@ -95,13 +95,13 @@ export function generalSummary(all: Reservation[] | null, start?: string | null,
     lang: 'es' as const,
     uploads: uploadsAvailable(),
     today: todayCR(),
-    fleet: fleet.map((v) => ({
+    fleet: fleet.filter((v) => !v.twinOf).map((v) => ({
       slug: v.slug,
       name: v.name,
       year: v.year,
       image: v.image,
       passengers: v.passengers,
-      available: !(okDates && all && clashes(all, v.slug, start!, end!)),
+      available: !(okDates && all && unitsOf(v.slug).every((u) => clashes(all, u, start!, end!))),
     })),
   };
 }
