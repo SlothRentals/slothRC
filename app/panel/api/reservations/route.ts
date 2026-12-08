@@ -3,7 +3,7 @@ import { deleteReservation, getReservation, listReservations, saveReservation } 
 import { cleanupOldDocs, formUrl, newFormToken } from '@/lib/panel/registro';
 import { deleteDocs } from '@/lib/panel/files';
 import type { Reservation } from '@/lib/panel/types';
-import { fleet } from '@/lib/fleet';
+import { fleet } from '@/lib/panel/fleet';
 import { emailConfigured, reservationEmail, sendEmail } from '@/lib/panel/email';
 
 export const dynamic = 'force-dynamic';
