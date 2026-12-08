@@ -8,7 +8,7 @@
 import { timingSafeEqual } from 'crypto';
 import { listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
-import { fleet } from '@/lib/fleet';
+import { fleet } from '@/lib/panel/fleet';
 import { addDays, overlapDays, rentalDays, todayCR } from '@/lib/panel/dates';
 
 export const dynamic = 'force-dynamic';
@@ -49,7 +49,14 @@ function editDistance(a: string, b: string): number {
 function resolveVehicle(q?: string) {
   if (!q) return undefined;
   const t = q.toLowerCase().trim();
-  const exact = fleet.find((v) => v.slug === t || v.name.toLowerCase().includes(t) || t.includes(v.name.toLowerCase().split(' ').slice(1).join(' ')));
+  // Best match wins, so "vitara tami" picks Vitara Tami and plain "vitara" picks the Suzuki Vitara.
+  const score = (v: (typeof fleet)[number]) => {
+    const n = v.name.toLowerCase();
+    if (v.slug === t || n === t) return 3;
+    if (n.includes(t)) return 2;
+    return t.includes(n.split(' ').slice(1).join(' ')) ? 1 : 0;
+  };
+  const exact = fleet.map((v) => ({ v, s: score(v) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0]?.v;
   if (exact) return exact;
   // tolerate typos like "Agia" or "Vitarra"
   const scored = fleet
@@ -171,7 +178,8 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     if (args.vehiculo) {
       const v = resolveVehicle(String(args.vehiculo));
       if (!v) throw new Error(`No conozco el vehículo "${args.vehiculo}". Flota: ${fleet.map((f) => f.name).join(', ')}`);
-      cars = [v];
+      // Asking for a model also shows its other units (e.g. both Vitaras), unless a specific unit was named.
+      cars = fleet.filter((f) => f.slug === v.slug || (!v.twinOf && f.twinOf === v.slug));
     }
     if (typeof args.pasajeros_minimo === 'number') cars = cars.filter((v) => v.passengers >= Number(args.pasajeros_minimo));
     const lines = cars.map((v) => {

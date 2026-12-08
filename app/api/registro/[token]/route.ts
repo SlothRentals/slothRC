@@ -1,4 +1,4 @@
-import { fleet } from '@/lib/fleet';
+import { fleet, unitsOf } from '@/lib/panel/fleet';
 import { emailConfigured, sendEmail, siteUrl } from '@/lib/panel/email';
 import { randomUUID } from 'crypto';
 import { DEMO_TOKEN, GENERAL_TOKEN, clashes, demoSummary, formUrl, generalSummary, newFormToken, publicSummary } from '@/lib/panel/registro';
@@ -107,18 +107,20 @@ async function startWebRequest(req: Request) {
   const start = str(b.start, 10);
   const end = str(b.end, 10);
   const today = todayCR();
-  if (!fleet.some((v) => v.slug === vehicle) || !DATE.test(start) || !DATE.test(end) || start < today || end <= start || start > addDays(today, 400) || end > addDays(start, 90)) {
+  if (!fleet.some((v) => v.slug === vehicle && !v.twinOf) || !DATE.test(start) || !DATE.test(end) || start < today || end <= start || start > addDays(today, 400) || end > addDays(start, 90)) {
     return Response.json({ error: 'bad_dates' }, { status: 400, headers: noStore });
   }
   const all = await listReservations();
-  if (clashes(all, vehicle, start, end)) return Response.json({ error: 'not_available' }, { status: 409, headers: noStore });
+  // Same model with more than one unit (e.g. two Vitaras): take the first free one.
+  const unit = unitsOf(vehicle).find((u) => !clashes(all, u, start, end));
+  if (!unit) return Response.json({ error: 'not_available' }, { status: 409, headers: noStore });
   const pickupTime = TIME.test(str(b.pickupTime, 5)) ? str(b.pickupTime, 5) : '';
   const returnTime = TIME.test(str(b.returnTime, 5)) ? str(b.returnTime, 5) : '';
   const now = new Date().toISOString();
   const token = newFormToken();
   await saveReservation({
     id: randomUUID(),
-    vehicle,
+    vehicle: unit,
     kind: 'reserva',
     status: 'pendiente',
     start,
