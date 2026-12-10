@@ -33,7 +33,7 @@ const labelCls = 'mb-1 block text-xs font-medium text-forest-muted';
 const card = 'rounded-2xl bg-white p-4 shadow-sm sm:p-5';
 
 type Draft = Omit<Reservation, 'id' | 'createdAt' | 'updatedAt' | 'email'> & { id?: string; createdAt?: string; email?: string };
-interface PanelConfig { email: boolean; ai: boolean; storage: string }
+interface PanelConfig { email: boolean; ai: boolean; storage: string; uploads?: boolean }
 
 function newDraft(vehicle = fleet[0].slug, start = todayCR()): Draft {
   const end = addDays(start, 2);
@@ -234,7 +234,7 @@ function ReservationForm({
               <button type="button" onClick={showPreview} className="ml-auto rounded-lg border border-forest px-3 py-2 text-sm font-semibold text-forest">👁️ Ver correo</button>
             </div>
           )}
-          {!bloqueo && <GuestRegistration f={f} sendForm={sendForm} setSendForm={setSendForm} />}
+          {!bloqueo && <GuestRegistration f={f} config={config} sendForm={sendForm} setSendForm={setSendForm} />}
         </div>
 
         {error && <p className="mt-3 text-sm text-rose-700">{error}</p>}
@@ -271,7 +271,40 @@ function ReservationForm({
 
 const DOC_LABELS: Record<string, string> = { doc: 'Cédula / pasaporte', license: 'Licencia', receipt: 'Comprobante de pago' };
 
-function GuestRegistration({ f, sendForm, setSendForm }: { f: Draft; sendForm: boolean; setSendForm: (v: boolean) => void }) {
+/** Credenciales del cliente: fotos de cédula / licencia / comprobante, servidas solo por /panel/api/files (requiere sesión). */
+function GuestDocs({ files, uploads }: { files: [string, string][]; uploads?: boolean }) {
+  return (
+    <div className="mt-3 rounded-lg border border-emerald-200 bg-white p-2">
+      <p className="text-sm font-semibold text-forest-dark">🪪 Credenciales</p>
+      {files.length > 0 ? (
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {files.map(([kind, path]) => {
+            const url = `/panel/api/files?path=${encodeURIComponent(path)}`;
+            return (
+              <a key={kind} href={url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-emerald-200 bg-white text-center text-xs">
+                {path.endsWith('.pdf') ? (
+                  <div className="flex h-24 items-center justify-center text-3xl">📄</div>
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={url} alt={DOC_LABELS[kind]} className="h-24 w-full object-cover" />
+                )}
+                <div className="truncate px-1 py-1">{DOC_LABELS[kind]}</div>
+              </a>
+            );
+          })}
+        </div>
+      ) : uploads === false ? (
+        <p className="mt-1 text-xs text-rose-700">
+          No hay fotos: el sitio todavía no puede recibirlas porque falta conectar el almacenamiento privado (Vercel Blob) al proyecto sloth-rc. Mientras tanto el formulario se salta el paso de fotos. Una vez conectado, mande de nuevo el enlace del formulario para que el cliente las suba.
+        </p>
+      ) : (
+        <p className="mt-1 text-xs text-forest-muted">El cliente no subió fotos de cédula ni licencia.</p>
+      )}
+    </div>
+  );
+}
+
+function GuestRegistration({ f, config, sendForm, setSendForm }: { f: Draft; config: PanelConfig | null; sendForm: boolean; setSendForm: (v: boolean) => void }) {
   const [copied, setCopied] = useState(false);
   const link = f.formToken ? `${window.location.origin}/registro/${f.formToken}` : '';
   const c = f.checkin;
@@ -299,24 +332,7 @@ function GuestRegistration({ f, sendForm, setSendForm }: { f: Draft; sendForm: b
             <Fragment key={k}><dt className="text-forest-muted">{k}</dt><dd className="break-words font-medium">{v}</dd></Fragment>
           ))}
         </dl>
-        {files.length > 0 && (
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            {files.map(([kind, path]) => {
-              const url = `/panel/api/files?path=${encodeURIComponent(path)}`;
-              return (
-                <a key={kind} href={url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-emerald-200 bg-white text-center text-xs">
-                  {path.endsWith('.pdf') ? (
-                    <div className="flex h-20 items-center justify-center text-3xl">📄</div>
-                  ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={url} alt={DOC_LABELS[kind]} className="h-20 w-full object-cover" />
-                  )}
-                  <div className="truncate px-1 py-1">{DOC_LABELS[kind]}</div>
-                </a>
-              );
-            })}
-          </div>
-        )}
+        <GuestDocs files={files} uploads={config?.uploads} />
         {link && <button type="button" onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); }} className="mt-2 text-xs text-forest underline">{copied ? 'Enlace copiado' : 'Copiar enlace del formulario (para que lo edite)'}</button>}
       </div>
     );
@@ -346,6 +362,7 @@ function GuestRegistration({ f, sendForm, setSendForm }: { f: Draft; sendForm: b
         </div>
       )}
       {link && <p className="text-xs text-forest-muted">Esperando que el cliente lo complete.</p>}
+      {files.length > 0 && <GuestDocs files={files} uploads={config?.uploads} />}
     </div>
   );
 }
@@ -647,7 +664,7 @@ function ListTab({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reservation)
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate font-semibold text-forest">{r.kind === 'bloqueo' ? 'Bloqueo' : r.customer || 'Sin nombre'}</div>
-                  <div className="text-sm text-gray-600">{vehicleName(r.vehicle)}{r.checkin ? ' · 📝 Registro ✅' : r.formToken ? ' · 📝 Registro pendiente' : ''}</div>
+                  <div className="text-sm text-gray-600">{vehicleName(r.vehicle)}{r.checkin ? ' · 📝 Registro ✅' : r.formToken ? ' · 📝 Registro pendiente' : ''}{r.guestFiles?.doc || r.guestFiles?.license ? ' · 🪪' : ''}</div>
                 </div>
                 <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs', cls)}>{txt}</span>
               </div>
