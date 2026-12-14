@@ -12,7 +12,7 @@ const LOCAL_FILE = path.join(process.cwd(), '.data', 'panel.json');
 
 export const storageMode = URL_ && TOKEN ? 'redis' : 'local';
 
-async function redis(command: (string | number)[]): Promise<unknown> {
+export async function redis(command: (string | number)[]): Promise<unknown> {
   const res = await fetch(URL_!, {
     method: 'POST',
     headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },

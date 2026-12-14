@@ -4,12 +4,16 @@
 // the Authorization header as "Bearer <MCP_SECRET>".
 // Stateless Streamable HTTP: every request is a JSON-RPC POST answered with JSON.
 // Tools: availability, listing and stats (read-only), plus crear_reserva and
-// cancelar_reserva so owners can book trusted customers from Claude.
+// cancelar_reserva so owners can book trusted customers from Claude, and the
+// finance tools (registrar_gasto, registrar_ingreso, resumen_finanzas).
 import { timingSafeEqual } from 'crypto';
 import { listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/panel/fleet';
 import { addDays, overlapDays, rentalDays, todayCR } from '@/lib/panel/dates';
+import { PARTNERS, PAY_METHODS, monthLabel, monthOf, monthSummary, resolveCategory, resolvePartner, type FinanceEntry } from '@/lib/panel/finance';
+import { getSettings, listCloses, listEntries, saveEntries } from '@/lib/panel/financeStore';
+import { ledgerTab, closesTab, pushTabs, sheetsConfigured } from '@/lib/panel/sheets';
 
 export const dynamic = 'force-dynamic';
 
@@ -158,6 +162,60 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   },
   {
+    name: 'registrar_gasto',
+    title: 'Registrar gasto',
+    description:
+      `Registra un gasto del negocio en las finanzas del panel (se rebaja del saldo de caja). Úsalo cuando un socio diga que pagó algo: gasolina, taller, lavado, repuestos, marchamo, publicidad, etc. Socios: ${PARTNERS.join(', ')}. Si no dicen quién lo pagó, pregúntalo. Montos en colones; si lo dan en dólares, pregunta el tipo de cambio o conviértelo y dilo. Confirma el resumen al terminar.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        monto: { type: 'number', description: 'Monto en colones (CRC), positivo' },
+        socio: { type: 'string', enum: [...PARTNERS], description: 'Quién lo pagó' },
+        descripcion: { type: 'string', description: 'Qué se pagó, ej. "Cambio de aceite Rush"' },
+        categoria: { type: 'string', description: 'Combustible, Mantenimiento y taller, Repuestos y llantas, Lavado y limpieza, Seguro y marchamo, Cuota de vehículo, Publicidad, Comisiones, Salarios y servicios profesionales, Local y servicios, Entrega y transporte, Impuestos u Otros' },
+        fecha: { type: 'string', description: 'YYYY-MM-DD. Por defecto hoy.' },
+        metodo: { type: 'string', enum: PAY_METHODS.map((m) => m.id), description: 'Opcional' },
+        vehiculo: { type: 'string', description: 'Opcional: vehículo al que corresponde el gasto' },
+      },
+      required: ['monto', 'socio', 'descripcion'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'registrar_ingreso',
+    title: 'Registrar ingreso',
+    description:
+      'Registra un ingreso en las finanzas del panel (suma al saldo de caja): un alquiler cobrado, entrega, cero deducible, cargo extra o un aporte de un socio. Montos en colones.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        monto: { type: 'number', description: 'Monto en colones (CRC), positivo' },
+        descripcion: { type: 'string', description: 'Ej. "Alquiler Agya, Juan Pérez"' },
+        categoria: { type: 'string', description: 'Alquiler, Entrega y transporte, Cero deducible, Cargos extra, Aporte de socio u Otros' },
+        socio: { type: 'string', enum: [...PARTNERS], description: 'Opcional: socio que recibió el dinero o hizo el aporte' },
+        fecha: { type: 'string', description: 'YYYY-MM-DD. Por defecto hoy.' },
+        metodo: { type: 'string', enum: PAY_METHODS.map((m) => m.id), description: 'Opcional' },
+        vehiculo: { type: 'string', description: 'Opcional' },
+      },
+      required: ['monto', 'descripcion'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'resumen_finanzas',
+    title: 'Resumen de finanzas del mes',
+    description: 'Ingresos, gastos, ganancia, saldo de caja, gastos por socio y por categoría de un mes, y si el mes ya está cerrado. Puede listar los movimientos.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mes: { type: 'string', description: 'YYYY-MM. Por defecto el mes actual.' },
+        socio: { type: 'string', enum: [...PARTNERS], description: 'Opcional: solo los movimientos de este socio' },
+        listar: { type: 'boolean', description: 'true para incluir cada movimiento' },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: 'hoy',
     title: 'Resumen de hoy',
     description: 'Fecha de hoy en Costa Rica, vehículos disponibles y ocupados hoy, y entregas y devoluciones de los próximos 7 días.',
@@ -291,6 +349,59 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     return `✅ Reserva [${code(r)}] cancelada: ${vName(r.vehicle)} · ${r.customer || 'bloqueo'} · ${r.start}→${r.end}. Las fechas quedaron libres.`;
   }
 
+  if (name === 'registrar_gasto' || name === 'registrar_ingreso') {
+    const type = name === 'registrar_gasto' ? 'gasto' : 'ingreso';
+    const amount = Math.round(Number(args.monto));
+    if (!(amount > 0)) throw new Error('El monto debe ser un número mayor que cero, en colones.');
+    const partner = resolvePartner(args.socio);
+    if (type === 'gasto' && !partner) throw new Error(`¿Quién pagó el gasto? Socios: ${PARTNERS.join(', ')}.`);
+    const date = args.fecha ? checkDate(args.fecha, 'fecha') : today;
+    const closes = await listCloses();
+    if (closes.some((c) => c.month === monthOf(date))) throw new Error(`${monthLabel(monthOf(date))} ya está cerrado. Hay que reabrirlo en el panel (Finanzas → Cierres) para agregar movimientos.`);
+    const v = args.vehiculo ? resolveVehicle(String(args.vehiculo)) : undefined;
+    const now = new Date().toISOString();
+    const entry: FinanceEntry = {
+      id: crypto.randomUUID(),
+      type,
+      date,
+      amount,
+      category: resolveCategory(args.categoria, type),
+      description: String(args.descripcion ?? '').trim().slice(0, 300),
+      partner,
+      method: PAY_METHODS.some((m) => m.id === args.metodo) ? (args.metodo as FinanceEntry['method']) : '',
+      vehicle: v?.slug,
+      source: 'claude',
+      createdAt: now,
+      updatedAt: now,
+    };
+    await saveEntries([entry]);
+    const [entries, settings] = await Promise.all([listEntries(), getSettings()]);
+    if (sheetsConfigured()) await pushTabs([ledgerTab(entries, settings), closesTab(closes)]).catch(() => {});
+    const s = monthSummary(entries, monthOf(date), settings);
+    return `✅ ${type === 'gasto' ? 'Gasto' : 'Ingreso'} registrado: ${crc(amount)} · ${entry.category} · ${entry.description}${partner ? ` · ${type === 'gasto' ? 'pagó' : 'socio'} ${partner}` : ''}${v ? ` · ${v.name}` : ''} · ${date}.\n${monthLabel(s.month)}: ingresos ${crc(s.income)}, gastos ${crc(s.expenses)}, ganancia ${crc(s.net)}, saldo de caja ${crc(s.closing)}.`;
+  }
+
+  if (name === 'resumen_finanzas') {
+    const month = typeof args.mes === 'string' && /^\d{4}-\d{2}$/.test(args.mes) ? args.mes : today.slice(0, 7);
+    const [entries, settings, closes] = await Promise.all([listEntries(), getSettings(), listCloses()]);
+    const s = monthSummary(entries, month, settings);
+    const partner = resolvePartner(args.socio);
+    const fmt = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${crc(n)}`).join('; ') || 'ninguno';
+    const list = s.entries.filter((e) => !partner || e.partner === partner);
+    const lines = [
+      `${monthLabel(month)}${closes.some((c) => c.month === month) ? ' (CERRADO)' : ' (abierto)'}:`,
+      `Saldo inicial ${crc(s.opening)} · Ingresos ${crc(s.income)} · Gastos ${crc(s.expenses)} · Ganancia ${crc(s.net)}${s.income ? ` (margen ${Math.round(s.margin * 100)}%)` : ''} · Saldo final ${crc(s.closing)}`,
+      `Gastos por socio: ${fmt(s.expenseByPartner)}`,
+      `Gastos por categoría: ${fmt(s.expenseByCategory)}`,
+      `Ingresos por categoría: ${fmt(s.incomeByCategory)}`,
+    ];
+    if (partner) lines.push(`${partner}: gastos ${crc(list.filter((e) => e.type === 'gasto').reduce((a, e) => a + e.amount, 0))} en ${list.length} movimientos.`);
+    if (args.listar || partner) {
+      lines.push(...list.map((e) => `• ${e.date} ${e.type === 'gasto' ? '−' : '+'}${crc(e.amount)} · ${e.category} · ${e.description}${e.partner ? ` · ${e.partner}` : ''}`));
+    }
+    return lines.join('\n');
+  }
+
   if (name === 'hoy') {
     const week = addDays(today, 7);
     const busy = fleet.filter((v) => all.some((r) => r.vehicle === v.slug && overlaps(r, today, today)));
@@ -326,7 +437,7 @@ async function handle(msg: RpcRequest) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
         instructions:
-          'Datos en vivo de Sloth Rent a Car (alquiler de autos en Turrialba, Costa Rica). Usa estas herramientas para responder sobre disponibilidad, reservas, entregas e ingresos, y para crear o cancelar reservas cuando un dueño lo pida. Responde en español, corto y claro, empezando con "Sí" o "No" cuando pregunten por disponibilidad. Antes de crear una reserva, confirma vehículo, fechas y nombre del cliente si hay alguna duda.',
+          'Datos en vivo de Sloth Rent a Car (alquiler de autos en Turrialba, Costa Rica). Usa estas herramientas para responder sobre disponibilidad, reservas, entregas e ingresos, y para crear o cancelar reservas cuando un dueño lo pida. También lleva las finanzas: registrar gastos e ingresos de los socios (Manuel, Carlos, Diego, MDC Capital) y dar el resumen del mes. Responde en español, corto y claro, empezando con "Sí" o "No" cuando pregunten por disponibilidad. Antes de crear una reserva, confirma vehículo, fechas y nombre del cliente si hay alguna duda.',
       });
     }
     case 'ping':

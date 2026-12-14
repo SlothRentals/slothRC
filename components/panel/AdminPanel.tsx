@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { fleet, guestName } from '@/lib/panel/fleet';
+import FinanceTab from './FinanceTab';
 import { cn, formatCRC } from '@/lib/utils';
 import type { Reservation } from '@/lib/panel/types';
 import { buildQuotePdf, quoteTotals, type QuoteInput } from '@/lib/panel/quotePdf';
@@ -1064,6 +1065,7 @@ const TABS = [
   { id: 'reservas', label: 'Reservas', short: 'Reservas', icon: '📋' },
   { id: 'cotizar', label: 'Cotizar', short: 'Cotizar', icon: '🧾' },
   { id: 'estadisticas', label: 'Estadísticas', short: 'Datos', icon: '📊' },
+  { id: 'finanzas', label: 'Finanzas', short: 'Caja', icon: '💰' },
   { id: 'asistente', label: 'Asistente IA', short: 'IA', icon: '🦥' },
 ] as const;
 
@@ -1174,12 +1176,13 @@ export default function AdminPanel() {
             {tab === 'asistente' && <AssistantTab config={config} />}
             {tab === 'reservas' && <ListTab all={all} onOpen={(r) => setDraft(r)} />}
             {tab === 'estadisticas' && <StatsTab all={all} />}
+            {tab === 'finanzas' && <FinanceTab />}
           </>
         )}
       </main>
 
       {/* Phone: floating "new booking" button + bottom tab bar */}
-      {tab !== 'asistente' && tab !== 'cotizar' && (
+      {tab !== 'asistente' && tab !== 'cotizar' && tab !== 'finanzas' && (
         <button
           type="button"
           onClick={() => openNew()}
@@ -1189,7 +1192,7 @@ export default function AdminPanel() {
           +
         </button>
       )}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-forest/10 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-forest/10 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] md:hidden">
         {TABS.map((t) => (
           <button
             key={t.id}

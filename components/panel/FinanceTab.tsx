@@ -1,0 +1,617 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fleet } from '@/lib/panel/fleet';
+import { cn, formatCRC } from '@/lib/utils';
+import { todayCR } from '@/lib/panel/dates';
+import {
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+  PARTNERS,
+  PAY_METHODS,
+  entryRows,
+  monthLabel,
+  monthOf,
+  monthSummary,
+  shiftMonth,
+  toCsv,
+  type EntryType,
+  type FinanceEntry,
+  type FinanceSettings,
+  type MonthClose,
+  type MonthSummary,
+} from '@/lib/panel/finance';
+
+const API = '/panel/api/finance';
+const input =
+  'w-full rounded-xl border border-forest/15 bg-white px-3 py-2.5 text-base outline-none focus:border-forest focus:ring-2 focus:ring-forest/20 sm:py-2 sm:text-sm';
+const labelCls = 'mb-1 block text-xs font-medium text-forest-muted';
+const card = 'rounded-2xl bg-white p-4 shadow-sm sm:p-5';
+const vName = (slug?: string) => (slug ? fleet.find((v) => v.slug === slug)?.name ?? slug : '');
+const money = (n: number) => (n < 0 ? `−${formatCRC(-n)}` : formatCRC(n));
+const dayLabel = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('es-CR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+type View = 'resumen' | 'movimientos' | 'socios' | 'cierres';
+type Draft = Partial<FinanceEntry> & { type: EntryType };
+
+interface Data {
+  entries: FinanceEntry[];
+  closes: MonthClose[];
+  settings: FinanceSettings;
+  sheets: boolean;
+}
+
+async function post(body: unknown) {
+  const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+
+function download(name: string, content: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/* ------------------------------------------------------------------ */
+/* Entry form (modal)                                                  */
+/* ------------------------------------------------------------------ */
+function EntryForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => void; onSaved: (msg: string) => void }) {
+  const [f, setF] = useState<Draft>(draft);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setF((x) => ({ ...x, [k]: v }));
+  const cats: readonly string[] = f.type === 'gasto' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+
+  const save = async () => {
+    if (!(Number(f.amount) > 0)) return setError('Escribe el monto.');
+    setBusy(true);
+    setError('');
+    try {
+      const data = await post({ action: 'save', entry: f });
+      onSaved(`${f.type === 'gasto' ? 'Gasto' : 'Ingreso'} guardado.${data.sheets && data.sheets !== 'ok' && data.sheets !== 'off' ? ` (Google Sheets: ${data.sheets})` : ''}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo guardar.');
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!f.id || !window.confirm('¿Borrar este movimiento?')) return;
+    setBusy(true);
+    try {
+      await post({ action: 'delete', id: f.id });
+      onSaved('Movimiento borrado.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo borrar.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/40 sm:items-start sm:overflow-y-auto sm:p-4" onClick={onClose}>
+      <div className="flex w-full max-w-lg flex-col bg-white shadow-xl sm:mt-8 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-forest/10 bg-white px-4 py-3 sm:rounded-t-2xl sm:px-5">
+          <h3 className="font-heading text-lg font-semibold text-forest">{f.id ? 'Editar' : 'Nuevo'} {f.type === 'gasto' ? 'gasto' : 'ingreso'}</h3>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex h-9 w-9 items-center justify-center rounded-full text-2xl text-gray-400 hover:bg-gray-100">×</button>
+        </div>
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+          {!f.id && (
+            <div className="grid grid-cols-2 rounded-xl bg-cream p-1">
+              {(['gasto', 'ingreso'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setF((x) => ({ ...x, type: t, category: t === 'gasto' ? EXPENSE_CATEGORIES[0] : INCOME_CATEGORIES[0] }))}
+                  className={cn('rounded-lg py-2 text-sm font-semibold', f.type === t ? (t === 'gasto' ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white') : 'text-forest')}
+                >
+                  {t === 'gasto' ? 'Gasto' : 'Ingreso'}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>Monto (₡)</label>
+              <input className={input} inputMode="numeric" autoFocus={!f.id} value={f.amount ? String(f.amount) : ''} onChange={(e) => set('amount', Number(e.target.value.replace(/[^\d]/g, '')) || 0)} placeholder="0" />
+              {Number(f.amount) > 0 && <p className="mt-1 text-xs text-forest-muted">{formatCRC(Number(f.amount))}</p>}
+            </div>
+            <div>
+              <label className={labelCls}>Fecha</label>
+              <input type="date" className={input} value={f.date ?? ''} onChange={(e) => set('date', e.target.value)} />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>{f.type === 'gasto' ? '¿Quién lo pagó?' : 'Socio (opcional)'}</label>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PARTNERS.map((p) => (
+                <button key={p} type="button" onClick={() => set('partner', f.partner === p ? '' : p)} className={cn('rounded-xl border px-2 py-2 text-sm font-medium', f.partner === p ? 'border-forest bg-forest text-white' : 'border-forest/15 text-forest')}>
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Categoría</label>
+            <select className={input} value={f.category ?? cats[0]} onChange={(e) => set('category', e.target.value)}>
+              {cats.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Descripción</label>
+            <input className={input} value={f.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder={f.type === 'gasto' ? 'Ej. Cambio de aceite Rush' : 'Ej. Alquiler Agya, Juan Pérez'} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>Método</label>
+              <select className={input} value={f.method ?? ''} onChange={(e) => set('method', e.target.value as FinanceEntry['method'])}>
+                <option value="">—</option>
+                {PAY_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Vehículo (opcional)</label>
+              <select className={input} value={f.vehicle ?? ''} onChange={(e) => set('vehicle', e.target.value || undefined)}>
+                <option value="">General</option>
+                {fleet.map((v) => <option key={v.slug} value={v.slug}>{v.name}</option>)}
+              </select>
+            </div>
+          </div>
+          {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+        </div>
+        <div className="sticky bottom-0 flex gap-2 border-t border-forest/10 bg-white px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:rounded-b-2xl sm:px-5">
+          {f.id && (
+            <button type="button" onClick={remove} disabled={busy} className="rounded-xl px-4 py-3 text-sm font-medium text-rose-700 hover:bg-rose-50 sm:py-2">Borrar</button>
+          )}
+          <button type="button" onClick={save} disabled={busy} className="ml-auto flex-1 rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:flex-none sm:py-2">
+            {busy ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Pieces                                                              */
+/* ------------------------------------------------------------------ */
+function Kpi({ title, value, tone, sub }: { title: string; value: string; tone?: 'up' | 'down'; sub?: string }) {
+  return (
+    <div className={card}>
+      <div className="text-xs font-medium uppercase tracking-wide text-forest-muted">{title}</div>
+      <div className={cn('mt-1 break-words font-heading text-xl font-bold sm:text-2xl', tone === 'up' ? 'text-emerald-700' : tone === 'down' ? 'text-rose-700' : 'text-forest')}>{value}</div>
+      {sub && <div className="text-xs text-gray-500">{sub}</div>}
+    </div>
+  );
+}
+
+function Bars({ title, data, color, empty }: { title: string; data: Record<string, number>; color: string; empty: string }) {
+  const items = Object.entries(data).sort((a, b) => b[1] - a[1]);
+  const max = Math.max(1, ...items.map((i) => i[1]));
+  const total = items.reduce((s, i) => s + i[1], 0);
+  return (
+    <div className={card}>
+      <h3 className="mb-3 font-heading font-semibold text-forest">{title}</h3>
+      {items.length ? (
+        <div className="space-y-2.5">
+          {items.map(([k, v]) => (
+            <div key={k}>
+              <div className="flex justify-between gap-2 text-sm">
+                <span className="truncate">{k}</span>
+                <span className="shrink-0 font-medium">{formatCRC(v)} <span className="text-xs text-gray-400">{Math.round((v / total) * 100)}%</span></span>
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-forest/10"><div className={cn('h-full rounded-full', color)} style={{ width: `${(v / max) * 100}%` }} /></div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-gray-500">{empty}</p>
+      )}
+    </div>
+  );
+}
+
+/** Daily cash flow: income (green) and expense (red) bars, cash balance line. */
+function FlowChart({ s }: { s: MonthSummary }) {
+  const W = 640;
+  const H = 200;
+  const pad = { l: 8, r: 8, t: 10, b: 22 };
+  const vals = s.daily.flatMap((d) => [d.income, d.expenses, d.balance, 0]);
+  const max = Math.max(...vals);
+  const min = Math.min(...vals);
+  const span = max - min || 1;
+  const y = (v: number) => pad.t + ((max - v) / span) * (H - pad.t - pad.b);
+  const step = (W - pad.l - pad.r) / s.daily.length;
+  const bw = Math.max(2, step / 2 - 1.5);
+  const line = s.daily.map((d, i) => `${i ? 'L' : 'M'}${(pad.l + (i + 0.5) * step).toFixed(1)},${y(d.balance).toFixed(1)}`).join(' ');
+  return (
+    <div className={card}>
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="font-heading font-semibold text-forest">Flujo de caja del mes</h3>
+        <div className="flex gap-3 text-xs text-gray-500">
+          <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm bg-emerald-600" />Ingresos</span>
+          <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-500" />Gastos</span>
+          <span className="flex items-center gap-1"><i className="inline-block h-0.5 w-4 bg-forest" />Saldo</span>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Flujo de caja diario">
+        <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} stroke="#d6d9d2" />
+        {s.daily.map((d, i) => {
+          const x = pad.l + i * step;
+          return (
+            <g key={d.date}>
+              <title>{`${dayLabel(d.date)} · ingresos ${formatCRC(d.income)} · gastos ${formatCRC(d.expenses)} · saldo ${money(d.balance)}`}</title>
+              <rect x={x} y={pad.t} width={step} height={H - pad.t - pad.b} fill="transparent" />
+              {d.income > 0 && <rect x={x + 1} y={y(d.income)} width={bw} height={y(0) - y(d.income)} rx={1.5} fill="#059669" />}
+              {d.expenses > 0 && <rect x={x + 1 + bw} y={y(d.expenses)} width={bw} height={y(0) - y(d.expenses)} rx={1.5} fill="#f43f5e" />}
+              {(i === 0 || (i + 1) % 5 === 0) && <text x={x + step / 2} y={H - 6} textAnchor="middle" fontSize="10" fill="#52796f">{i + 1}</text>}
+            </g>
+          );
+        })}
+        <path d={line} fill="none" stroke="#1B4332" strokeWidth={2.2} strokeLinejoin="round" />
+      </svg>
+    </div>
+  );
+}
+
+function LastMonths({ entries, month, settings }: { entries: FinanceEntry[]; month: string; settings: FinanceSettings }) {
+  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5));
+  const rows = months.map((m) => monthSummary(entries, m, settings));
+  const max = Math.max(1, ...rows.flatMap((r) => [r.income, r.expenses]));
+  return (
+    <div className={card}>
+      <h3 className="mb-3 font-heading font-semibold text-forest">Últimos 6 meses</h3>
+      <div className="flex h-44 items-end gap-2 sm:gap-4">
+        {rows.map((r) => (
+          <div key={r.month} className="flex flex-1 flex-col items-center gap-1" title={`${monthLabel(r.month)}: ingresos ${formatCRC(r.income)}, gastos ${formatCRC(r.expenses)}, ganancia ${money(r.net)}`}>
+            <div className="flex h-32 w-full items-end justify-center gap-0.5">
+              <div className="w-1/2 max-w-5 rounded-t bg-emerald-600" style={{ height: `${(r.income / max) * 100}%` }} />
+              <div className="w-1/2 max-w-5 rounded-t bg-rose-500" style={{ height: `${(r.expenses / max) * 100}%` }} />
+            </div>
+            <span className={cn('text-[10px] font-semibold', r.net >= 0 ? 'text-emerald-700' : 'text-rose-700')}>{r.income || r.expenses ? `${r.net >= 0 ? '+' : '−'}${Math.round(Math.abs(r.net) / 1000)}k` : ''}</span>
+            <span className="text-[10px] text-forest-muted">{monthLabel(r.month).slice(0, 3)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EntryRow({ e, balance, onOpen }: { e: FinanceEntry; balance?: number; onOpen: (e: FinanceEntry) => void }) {
+  const inc = e.type === 'ingreso';
+  return (
+    <button type="button" onClick={() => onOpen(e)} className="flex w-full items-center gap-3 border-t border-forest/5 px-4 py-3 text-left first:border-t-0 hover:bg-cream">
+      <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg font-bold', inc ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700')}>{inc ? '+' : '−'}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-forest-dark">{e.description || e.category}</span>
+        <span className="block truncate text-xs text-gray-500">
+          {dayLabel(e.date)} · {e.category}{e.partner ? ` · ${e.partner}` : ''}{e.vehicle ? ` · ${vName(e.vehicle)}` : ''}{e.source === 'claude' ? ' · desde Claude' : ''}
+        </span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className={cn('block text-sm font-semibold', inc ? 'text-emerald-700' : 'text-rose-700')}>{inc ? '+' : '−'}{formatCRC(e.amount)}</span>
+        {balance !== undefined && <span className="block text-[11px] text-gray-400">Saldo {money(balance)}</span>}
+      </span>
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Main                                                                */
+/* ------------------------------------------------------------------ */
+export default function FinanceTab() {
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
+  const [month, setMonth] = useState(todayCR().slice(0, 7));
+  const [view, setView] = useState<View>('resumen');
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [filter, setFilter] = useState<'todos' | EntryType>('todos');
+  const [busy, setBusy] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(API, { cache: 'no-store' });
+      if (res.status === 401) return window.location.replace('/panel/login');
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || `Error ${res.status}`);
+      setData(d);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudieron cargar las finanzas.');
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch from the server
+    load();
+  }, [load]);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 7000);
+  };
+
+  const s = useMemo(() => (data ? monthSummary(data.entries, month, data.settings) : null), [data, month]);
+  const closed = data?.closes.find((c) => c.month === month);
+  const today = todayCR();
+
+  const newEntry = (type: EntryType, partner?: FinanceEntry['partner']) => {
+    if (closed) return notify(`${monthLabel(month)} está cerrado. Reábrelo en "Cierres" para agregar movimientos.`);
+    const date = monthOf(today) === month ? today : `${month}-01`;
+    setDraft({ type, date, amount: 0, category: type === 'gasto' ? EXPENSE_CATEGORIES[0] : INCOME_CATEGORIES[0], description: '', partner: partner ?? '', method: '' });
+  };
+
+  const run = async (key: string, fn: () => Promise<string | void>) => {
+    setBusy(key);
+    try {
+      const msg = await fn();
+      if (msg) notify(msg);
+      await load();
+    } catch (e) {
+      notify(`⚠️ ${e instanceof Error ? e.message : 'Error'}`);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const closeMonth = () =>
+    run('close', async () => {
+      if (!s) return;
+      if (!window.confirm(`¿Cerrar ${monthLabel(month)}?\n\nIngresos ${formatCRC(s.income)}\nGastos ${formatCRC(s.expenses)}\nGanancia ${money(s.net)}\nSaldo final ${money(s.closing)}\n\nDespués no se podrán cambiar sus movimientos (salvo que lo reabras).`)) return;
+      const d = await post({ action: 'close', month });
+      return `${monthLabel(month)} cerrado con saldo final ${money(d.close.closing)}.${d.sheets === 'ok' ? ' Guardado en Google Sheets.' : ''}`;
+    });
+
+  const importReservations = () =>
+    run('import', async () => {
+      const d = await post({ action: 'import', month });
+      return d.added ? `Se agregaron ${d.added} ingreso${d.added === 1 ? '' : 's'} de reservas confirmadas de ${monthLabel(month)}.` : 'No hay reservas confirmadas nuevas para agregar en este mes.';
+    });
+
+  const toSheets = (what: 'gastos' | 'ingresos' | 'reporte') =>
+    run(`sheets-${what}`, async () => {
+      const d = await post({ action: 'sheets', month, what });
+      if (d.url) window.open(d.url, '_blank', 'noopener');
+      return `Listo en Google Sheets: ${d.tabs.join(', ')}.`;
+    });
+
+  const toPdf = (kind: 'gastos' | 'ingresos' | 'reporte') =>
+    run(`pdf-${kind}`, async () => {
+      if (!s) return;
+      const { buildFinancePdf } = await import('@/lib/panel/financePdf');
+      const doc = await buildFinancePdf(kind, s);
+      doc.save(`sloth-${kind}-${month}.pdf`);
+    });
+
+  const toCsvFile = (type: EntryType) => {
+    if (!s) return;
+    download(`sloth-${type === 'gasto' ? 'gastos' : 'ingresos'}-${month}.csv`, toCsv(entryRows(s.entries, type, vName)), 'text/csv;charset=utf-8');
+  };
+
+  if (error) return <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">⚠️ {error}</p>;
+  if (!data || !s) return <p className="text-sm text-forest-muted">Cargando finanzas…</p>;
+
+  const cashNow = data.entries.filter((e) => e.date <= today).reduce((a, e) => a + (e.type === 'ingreso' ? e.amount : -e.amount), data.settings.initialBalance || 0);
+  const shown = s.entries.map((e, i) => ({ e, bal: s.balances[i] })).filter(({ e }) => filter === 'todos' || e.type === filter).reverse();
+  const prev = monthSummary(data.entries, shiftMonth(month, -1), data.settings);
+  const delta = (a: number, b: number) => (b ? `${a >= b ? '▲' : '▼'} ${Math.abs(Math.round(((a - b) / b) * 100))}% vs mes anterior` : undefined);
+  const exportBtn = 'rounded-lg border border-forest/15 bg-white px-3 py-2 text-xs font-semibold text-forest hover:bg-cream disabled:opacity-50';
+
+  return (
+    <div className="space-y-4">
+      {toast && <p className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">{toast}</p>}
+
+      {/* Month + actions */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setMonth((m) => shiftMonth(m, -1))} aria-label="Mes anterior" className="h-10 w-10 rounded-xl border border-forest/20 bg-white">‹</button>
+          <div className="flex-1 text-center lg:min-w-48">
+            <div className="font-heading text-lg font-semibold text-forest">{monthLabel(month)}</div>
+            <div className={cn('text-xs font-medium', closed ? 'text-forest-muted' : 'text-amber-dark')}>{closed ? `🔒 Cerrado el ${closed.closedAt.slice(0, 10)}` : 'Mes abierto'}</div>
+          </div>
+          <button type="button" onClick={() => setMonth((m) => shiftMonth(m, 1))} aria-label="Mes siguiente" className="h-10 w-10 rounded-xl border border-forest/20 bg-white">›</button>
+        </div>
+        <div className="grid grid-cols-2 gap-2 lg:ml-auto lg:flex">
+          <button type="button" onClick={() => newEntry('gasto')} className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white">− Gasto</button>
+          <button type="button" onClick={() => newEntry('ingreso')} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">+ Ingreso</button>
+          {!closed && month <= today.slice(0, 7) && (
+            <button type="button" onClick={closeMonth} disabled={busy === 'close'} className="col-span-2 rounded-xl bg-forest-dark px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+              {busy === 'close' ? 'Cerrando…' : 'Cerrar mes'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Sub tabs */}
+      <div className="grid grid-cols-4 rounded-xl bg-white p-1 shadow-sm sm:inline-grid">
+        {([['resumen', 'Resumen'], ['movimientos', 'Movimientos'], ['socios', 'Socios'], ['cierres', 'Cierres']] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setView(id)} className={cn('rounded-lg px-2 py-2 text-xs font-medium sm:px-4 sm:text-sm', view === id ? 'bg-forest text-white' : 'text-forest')}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'resumen' && (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <Kpi title="Ingresos" value={formatCRC(s.income)} tone="up" sub={delta(s.income, prev.income)} />
+            <Kpi title="Gastos" value={formatCRC(s.expenses)} tone="down" sub={delta(s.expenses, prev.expenses)} />
+            <Kpi title="Ganancia" value={money(s.net)} tone={s.net >= 0 ? 'up' : 'down'} sub={s.income ? `Margen ${Math.round(s.margin * 100)}%` : undefined} />
+            <Kpi title="Saldo de caja" value={money(s.closing)} sub={`Inició el mes con ${money(s.opening)}`} />
+          </div>
+          <FlowChart s={s} />
+          <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
+            <Bars title="Gastos por categoría" data={s.expenseByCategory} color="bg-rose-500" empty="Sin gastos este mes." />
+            <Bars title="Gastos por socio" data={s.expenseByPartner} color="bg-amber" empty="Sin gastos este mes." />
+            <Bars title="Ingresos por categoría" data={s.incomeByCategory} color="bg-emerald-600" empty="Sin ingresos este mes." />
+            <LastMonths entries={data.entries} month={month} settings={data.settings} />
+          </div>
+          {Object.keys(s.expenseByVehicle).length > 0 && (
+            <Bars title="Gastos por vehículo" data={Object.fromEntries(Object.entries(s.expenseByVehicle).map(([k, v]) => [vName(k), v]))} color="bg-forest" empty="" />
+          )}
+
+          {/* Exports */}
+          <div className={card}>
+            <h3 className="mb-1 font-heading font-semibold text-forest">Descargar y exportar</h3>
+            <p className="mb-3 text-xs text-forest-muted">
+              {data.sheets ? 'Google Sheets conectado: cada cambio se guarda en la hoja "Movimientos".' : 'Google Sheets aún no está conectado; mientras tanto el CSV abre directo en Google Sheets o Excel.'}
+            </p>
+            <div className="space-y-3">
+              {([['gastos', 'Solo gastos', 'gasto'], ['ingresos', 'Solo ingresos', 'ingreso']] as const).map(([k, label, type]) => (
+                <div key={k} className="flex flex-wrap items-center gap-2">
+                  <span className="w-full text-sm font-medium sm:w-32">{label}</span>
+                  <button type="button" className={exportBtn} disabled={!!busy} onClick={() => toPdf(k)}>{busy === `pdf-${k}` ? '…' : 'PDF'}</button>
+                  {data.sheets && <button type="button" className={exportBtn} disabled={!!busy} onClick={() => toSheets(k)}>{busy === `sheets-${k}` ? '…' : 'Google Sheets'}</button>}
+                  <button type="button" className={exportBtn} onClick={() => toCsvFile(type)}>CSV</button>
+                </div>
+              ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-full text-sm font-medium sm:w-32">Reporte completo</span>
+                <button type="button" className="rounded-lg bg-forest px-3 py-2 text-xs font-semibold text-white hover:bg-forest-light disabled:opacity-50" disabled={!!busy} onClick={() => toPdf('reporte')}>{busy === 'pdf-reporte' ? '…' : 'PDF con estadísticas'}</button>
+                {data.sheets && <button type="button" className={exportBtn} disabled={!!busy} onClick={() => toSheets('reporte')}>{busy === 'sheets-reporte' ? '…' : 'Google Sheets'}</button>}
+              </div>
+            </div>
+          </div>
+          <p className="text-xs text-forest-muted">Saldo de caja hoy: <b>{money(cashNow)}</b>. Los gastos de cada socio se rebajan del saldo.</p>
+        </>
+      )}
+
+      {view === 'movimientos' && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-3 rounded-xl bg-white p-1 shadow-sm">
+              {(['todos', 'ingreso', 'gasto'] as const).map((t) => (
+                <button key={t} type="button" onClick={() => setFilter(t)} className={cn('rounded-lg px-3 py-1.5 text-sm', filter === t ? 'bg-forest text-white' : 'text-forest')}>
+                  {t === 'todos' ? 'Todos' : t === 'ingreso' ? 'Ingresos' : 'Gastos'}
+                </button>
+              ))}
+            </div>
+            {!closed && (
+              <button type="button" onClick={importReservations} disabled={busy === 'import'} className="rounded-xl border border-forest/20 bg-white px-3 py-2 text-sm font-medium text-forest disabled:opacity-50">
+                {busy === 'import' ? 'Agregando…' : 'Agregar ingresos de reservas'}
+              </button>
+            )}
+          </div>
+          <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
+            {shown.length ? shown.map(({ e, bal }) => <EntryRow key={e.id} e={e} balance={filter === 'todos' ? bal : undefined} onOpen={(x) => (closed ? notify('Este mes está cerrado.') : setDraft(x))} />) : <p className="p-6 text-center text-sm text-gray-500">No hay movimientos en {monthLabel(month)}.</p>}
+          </div>
+          <div className="flex justify-between rounded-2xl bg-sand-light px-4 py-3 text-sm">
+            <span>Saldo inicial <b>{money(s.opening)}</b></span>
+            <span>Saldo final <b>{money(s.closing)}</b></span>
+          </div>
+        </div>
+      )}
+
+      {view === 'socios' && (
+        <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
+          {PARTNERS.map((p) => {
+            const list = s.entries.filter((e) => e.partner === p);
+            const spent = list.filter((e) => e.type === 'gasto').reduce((a, e) => a + e.amount, 0);
+            const put = list.filter((e) => e.type === 'ingreso').reduce((a, e) => a + e.amount, 0);
+            const year = data.entries.filter((e) => e.partner === p && e.type === 'gasto' && e.date.startsWith(month.slice(0, 4))).reduce((a, e) => a + e.amount, 0);
+            return (
+              <div key={p} className="overflow-hidden rounded-2xl bg-white shadow-sm">
+                <div className="flex items-center gap-3 p-4">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-forest font-heading text-lg font-bold text-white">{p.slice(0, 1)}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-heading font-semibold text-forest">{p}</div>
+                    <div className="text-xs text-gray-500">Gastos {monthLabel(month)}: <b className="text-rose-700">{formatCRC(spent)}</b>{put ? <> · Aportes: <b className="text-emerald-700">{formatCRC(put)}</b></> : null}</div>
+                    <div className="text-xs text-gray-400">En {month.slice(0, 4)}: {formatCRC(year)}</div>
+                  </div>
+                  <button type="button" onClick={() => newEntry('gasto', p)} className="shrink-0 rounded-xl bg-rose-600 px-3 py-2 text-sm font-semibold text-white">− Gasto</button>
+                </div>
+                {list.length > 0 && (
+                  <div className="border-t border-forest/5">
+                    {[...list].reverse().slice(0, 6).map((e) => <EntryRow key={e.id} e={e} onOpen={(x) => (closed ? notify('Este mes está cerrado.') : setDraft(x))} />)}
+                    {list.length > 6 && <p className="px-4 py-2 text-xs text-gray-400">y {list.length - 6} más en Movimientos</p>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <p className="text-xs text-forest-muted md:col-span-2">Cada socio también puede registrar gastos desde su Claude con el conector Sloth Panel: &quot;Registra un gasto de ₡25.000 de gasolina, lo pagó Carlos&quot;.</p>
+        </div>
+      )}
+
+      {view === 'cierres' && (
+        <div className="space-y-3">
+          <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
+            {[...data.closes].sort((a, b) => b.month.localeCompare(a.month)).map((c, i) => (
+              <div key={c.month} className="flex flex-wrap items-center gap-3 border-t border-forest/5 px-4 py-3 first:border-t-0">
+                <button type="button" onClick={() => { setMonth(c.month); setView('resumen'); }} className="min-w-0 flex-1 text-left">
+                  <div className="font-medium text-forest">🔒 {monthLabel(c.month)}</div>
+                  <div className="text-xs text-gray-500">
+                    Ingresos {formatCRC(c.income)} · Gastos {formatCRC(c.expenses)} · Ganancia <b className={c.net >= 0 ? 'text-emerald-700' : 'text-rose-700'}>{money(c.net)}</b>
+                  </div>
+                </button>
+                <div className="text-right">
+                  <div className="text-xs text-gray-400">Saldo final</div>
+                  <div className="font-semibold">{money(c.closing)}</div>
+                </div>
+                {i === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => run('reopen', async () => {
+                      if (!window.confirm(`¿Reabrir ${monthLabel(c.month)}? Podrás cambiar sus movimientos y luego cerrarlo de nuevo.`)) return;
+                      await post({ action: 'reopen', month: c.month });
+                      return `${monthLabel(c.month)} reabierto.`;
+                    })}
+                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-forest-muted hover:bg-cream"
+                  >
+                    Reabrir
+                  </button>
+                )}
+              </div>
+            ))}
+            {!data.closes.length && <p className="p-6 text-center text-sm text-gray-500">Todavía no hay meses cerrados.</p>}
+          </div>
+          <div className={card}>
+            <label className={labelCls}>Saldo inicial de caja (antes del primer movimiento)</label>
+            <div className="flex gap-2">
+              <input
+                key={data.settings.initialBalance}
+                className={input}
+                inputMode="numeric"
+                defaultValue={String(data.settings.initialBalance || '')}
+                disabled={data.closes.length > 0}
+                id="initial-balance"
+                placeholder="0"
+              />
+              <button
+                type="button"
+                disabled={data.closes.length > 0 || busy === 'settings'}
+                onClick={() => run('settings', async () => {
+                  const el = document.getElementById('initial-balance') as HTMLInputElement | null;
+                  await post({ action: 'settings', initialBalance: Number((el?.value ?? '').replace(/[^\d-]/g, '')) || 0 });
+                  return 'Saldo inicial guardado.';
+                })}
+                className="shrink-0 rounded-xl bg-forest px-4 text-sm font-semibold text-white disabled:opacity-40"
+              >
+                Guardar
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-gray-500">Cerrar mes guarda el resumen (ingresos, gastos, ganancia y saldo) y bloquea sus movimientos. El saldo final pasa como saldo inicial del mes siguiente.</p>
+          </div>
+        </div>
+      )}
+
+      {draft && (
+        <EntryForm
+          key={draft.id ?? 'new'}
+          draft={draft}
+          onClose={() => setDraft(null)}
+          onSaved={(msg) => {
+            setDraft(null);
+            notify(msg);
+            load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
