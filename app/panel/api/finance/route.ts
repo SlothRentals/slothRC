@@ -172,8 +172,8 @@ export async function POST(req: Request) {
           : what === 'ingresos'
             ? [typeTab(entries, month, 'ingreso')]
             : [reportTab(entries, month, settings), typeTab(entries, month, 'ingreso'), typeTab(entries, month, 'gasto')];
-      const { url } = await pushTabs([ledgerTab(entries, settings), closesTab(closes), ...tabs]);
-      return json({ ok: true, url, tabs: tabs.map((t) => t.name) });
+      const { url, excel } = await pushTabs([ledgerTab(entries, settings), closesTab(closes), ...tabs]);
+      return json({ ok: true, url, excel, tabs: tabs.map((t) => t.name) });
     }
 
     return bad('Acción desconocida');

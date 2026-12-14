@@ -51,6 +51,22 @@ async function post(body: unknown) {
   return data;
 }
 
+/** Sends tabs to Google Sheets, then opens the sheet or downloads it as Excel (charts included). */
+async function sheetsExport(body: Record<string, unknown>, excel: boolean): Promise<string> {
+  // Open the tab right away so phones don't block it as a pop-up.
+  const win = window.open('', '_blank');
+  try {
+    const d = await post({ action: 'sheets', ...body });
+    const target = excel ? d.excel : d.url;
+    if (win && target) win.location.href = target;
+    else win?.close();
+    return excel ? `Excel listo (${d.tabs.join(', ')}), con gráficas.` : `Listo en Google Sheets: ${d.tabs.join(', ')}.`;
+  } catch (e) {
+    win?.close();
+    throw e;
+  }
+}
+
 function download(name: string, content: BlobPart, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a');
@@ -429,13 +445,14 @@ function PeriodView({ data, busy, run }: { data: Data; busy: string; run: (key: 
                   type="button"
                   className={btn}
                   disabled={!!busy}
-                  onClick={() => run('sheets-periodo', async () => {
-                    const d = await post({ action: 'sheets', what: 'periodo', from: p.from, to: p.to });
-                    if (d.url) window.open(d.url, '_blank', 'noopener');
-                    return `Listo en Google Sheets: ${d.tabs.join(', ')}.`;
-                  })}
+                  onClick={() => run('sheets-periodo', () => sheetsExport({ what: 'periodo', from: p.from, to: p.to }, false))}
                 >
                   {busy === 'sheets-periodo' ? '…' : 'Google Sheets'}
+                </button>
+              )}
+              {data.sheets && (
+                <button type="button" className={btn} disabled={!!busy} onClick={() => run('excel-periodo', () => sheetsExport({ what: 'periodo', from: p.from, to: p.to }, true))}>
+                  {busy === 'excel-periodo' ? '…' : 'Excel'}
                 </button>
               )}
               <button
@@ -530,12 +547,7 @@ export default function FinanceTab() {
       return d.added ? `Se agregaron ${d.added} ingreso${d.added === 1 ? '' : 's'} de reservas confirmadas de ${monthLabel(month)}.` : 'No hay reservas confirmadas nuevas para agregar en este mes.';
     });
 
-  const toSheets = (what: 'gastos' | 'ingresos' | 'reporte') =>
-    run(`sheets-${what}`, async () => {
-      const d = await post({ action: 'sheets', month, what });
-      if (d.url) window.open(d.url, '_blank', 'noopener');
-      return `Listo en Google Sheets: ${d.tabs.join(', ')}.`;
-    });
+  const toSheets = (what: 'gastos' | 'ingresos' | 'reporte', excel = false) => run(`${excel ? 'excel' : 'sheets'}-${what}`, () => sheetsExport({ month, what }, excel));
 
   const toPdf = (kind: 'gastos' | 'ingresos' | 'reporte') =>
     run(`pdf-${kind}`, async () => {
@@ -616,13 +628,14 @@ export default function FinanceTab() {
           <div className={card}>
             <h3 className="mb-1 font-heading font-semibold text-forest">Descargar y exportar</h3>
             <p className="mb-3 text-xs text-forest-muted">
-              {data.sheets ? 'Google Sheets conectado: cada cambio se guarda en la hoja "Movimientos".' : 'Google Sheets aún no está conectado; mientras tanto el CSV abre directo en Google Sheets o Excel.'}
+              {data.sheets ? 'Google Sheets conectado: cada cambio se guarda en la hoja "Movimientos". Excel y Google Sheets salen con gráficas.' : 'Google Sheets aún no está conectado; mientras tanto el CSV abre directo en Google Sheets o Excel.'}
             </p>
             <div className="space-y-3">
               {([['gastos', 'Solo gastos', 'gasto'], ['ingresos', 'Solo ingresos', 'ingreso']] as const).map(([k, label, type]) => (
                 <div key={k} className="flex flex-wrap items-center gap-2">
                   <span className="w-full text-sm font-medium sm:w-32">{label}</span>
                   <button type="button" className={exportBtn} disabled={!!busy} onClick={() => toPdf(k)}>{busy === `pdf-${k}` ? '…' : 'PDF'}</button>
+                  {data.sheets && <button type="button" className={exportBtn} disabled={!!busy} onClick={() => toSheets(k, true)}>{busy === `excel-${k}` ? '…' : 'Excel'}</button>}
                   {data.sheets && <button type="button" className={exportBtn} disabled={!!busy} onClick={() => toSheets(k)}>{busy === `sheets-${k}` ? '…' : 'Google Sheets'}</button>}
                   <button type="button" className={exportBtn} onClick={() => toCsvFile(type)}>CSV</button>
                 </div>
@@ -630,6 +643,7 @@ export default function FinanceTab() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="w-full text-sm font-medium sm:w-32">Reporte completo</span>
                 <button type="button" className="rounded-lg bg-forest px-3 py-2 text-xs font-semibold text-white hover:bg-forest-light disabled:opacity-50" disabled={!!busy} onClick={() => toPdf('reporte')}>{busy === 'pdf-reporte' ? '…' : 'PDF con estadísticas'}</button>
+                {data.sheets && <button type="button" className={exportBtn} disabled={!!busy} onClick={() => toSheets('reporte', true)}>{busy === 'excel-reporte' ? '…' : 'Excel con gráficas'}</button>}
                 {data.sheets && <button type="button" className={exportBtn} disabled={!!busy} onClick={() => toSheets('reporte')}>{busy === 'sheets-reporte' ? '…' : 'Google Sheets'}</button>}
               </div>
             </div>

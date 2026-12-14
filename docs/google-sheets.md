@@ -3,7 +3,12 @@
 El panel guarda las finanzas en su base de datos y, si Google Sheets está
 conectado, copia todo a una hoja de cálculo de Google después de cada cambio
 (hojas "Movimientos" y "Cierres"). Los botones "Google Sheets" de Finanzas
-agregan además "Gastos AAAA-MM", "Ingresos AAAA-MM" y "Reporte AAAA-MM".
+agregan además "Gastos AAAA-MM", "Ingresos AAAA-MM", "Reporte AAAA-MM" y "Corte
+AAAA-MM a AAAA-MM". Cada hoja sale con formato (encabezados verdes, montos en
+colones, totales) y gráficas: flujo de caja diario, ingresos vs. gastos por mes,
+saldo de caja, y gastos por socio y por categoría. Los botones "Excel" bajan el
+mismo archivo en .xlsx, con las gráficas incluidas (hay que tener la sesión de
+Google abierta en el celular o la compu).
 
 ## Conectar (una sola vez, unos 5 minutos)
 
@@ -21,3 +26,9 @@ agregan además "Gastos AAAA-MM", "Ingresos AAAA-MM" y "Reporte AAAA-MM".
 6. Redeploy. En Finanzas aparece "Google Sheets conectado".
 
 La URL sola no sirve sin la clave, y la hoja sigue siendo privada de tu cuenta.
+
+## Si se actualiza el script
+
+Pega la versión nueva en Apps Script, guarda y ve a **Implementar → Administrar
+implementaciones → editar (lápiz) → Versión: Nueva versión → Implementar**. La URL
+no cambia.
