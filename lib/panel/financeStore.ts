@@ -110,3 +110,27 @@ export async function saveSettings(s: FinanceSettings): Promise<void> {
   d.settings = s;
   await writeLocal(d);
 }
+
+/** Deletes several movements at once. */
+export async function deleteEntries(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  if (storageMode === 'redis') {
+    await redis(['HDEL', ENTRIES, ...ids]);
+    return;
+  }
+  const d = await readLocal();
+  for (const id of ids) delete d.entries[id];
+  await writeLocal(d);
+}
+
+/** Deletes several month closes at once. */
+export async function deleteCloses(months: string[]): Promise<void> {
+  if (!months.length) return;
+  if (storageMode === 'redis') {
+    await redis(['HDEL', CLOSES, ...months]);
+    return;
+  }
+  const d = await readLocal();
+  for (const m of months) delete d.closes[m];
+  await writeLocal(d);
+}

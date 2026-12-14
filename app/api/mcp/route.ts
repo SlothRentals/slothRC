@@ -5,14 +5,15 @@
 // Stateless Streamable HTTP: every request is a JSON-RPC POST answered with JSON.
 // Tools: availability, listing and stats (read-only), plus crear_reserva and
 // cancelar_reserva so owners can book trusted customers from Claude, and the
-// finance tools (registrar_gasto, registrar_ingreso, resumen_finanzas).
+// finance tools (registrar_gasto, registrar_ingreso, resumen_finanzas,
+// eliminar_movimiento, borrar_finanzas).
 import { timingSafeEqual } from 'crypto';
 import { listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/panel/fleet';
 import { addDays, overlapDays, rentalDays, todayCR } from '@/lib/panel/dates';
 import { PARTNERS, PAY_METHODS, monthLabel, monthOf, monthSummary, periodLabel, periodSummary, resolveCategory, resolvePartner, type FinanceEntry } from '@/lib/panel/finance';
-import { getSettings, listCloses, listEntries, saveEntries } from '@/lib/panel/financeStore';
+import { deleteCloses, deleteEntries, getSettings, listCloses, listEntries, saveEntries, saveSettings } from '@/lib/panel/financeStore';
 import { ledgerTab, closesTab, pushTabs, sheetsConfigured } from '@/lib/panel/sheets';
 
 export const dynamic = 'force-dynamic';
@@ -218,6 +219,34 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'eliminar_movimiento',
+    title: 'Eliminar un movimiento',
+    description:
+      'Borra un gasto o ingreso de las finanzas. Primero usa resumen_finanzas con listar: true para ver los movimientos y su código entre corchetes. Si el usuario no dio el código, búscalo por fecha, monto o descripción y confirma cuál es antes de borrar.',
+    inputSchema: {
+      type: 'object',
+      properties: { codigo: { type: 'string', description: 'Código del movimiento (al menos 6 caracteres), el que aparece entre corchetes en resumen_finanzas' } },
+      required: ['codigo'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
+  {
+    name: 'borrar_finanzas',
+    title: 'Borrar finanzas (un mes o todo)',
+    description:
+      'Borra en bloque los movimientos de finanzas: de un mes (alcance "mes") o todo (alcance "todo", deja la caja en cero: movimientos, cierres de mes y saldo inicial). No toca las reservas. Llámalo primero SIN confirmar para ver qué se borraría, muéstraselo al usuario y pide que confirme con sus palabras; solo entonces vuelve a llamarlo con confirmar: true. No se puede deshacer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        alcance: { type: 'string', enum: ['mes', 'todo'], description: '"mes" = solo un mes; "todo" = todas las finanzas' },
+        mes: { type: 'string', description: 'YYYY-MM, obligatorio si alcance es "mes"' },
+        confirmar: { type: 'boolean', description: 'true solo después de que el usuario confirmó el borrado' },
+      },
+      required: ['alcance'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
+  {
     name: 'hoy',
     title: 'Resumen de hoy',
     description: 'Fecha de hoy en Costa Rica, vehículos disponibles y ocupados hoy, y entregas y devoluciones de los próximos 7 días.',
@@ -225,6 +254,12 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
 ];
+
+async function syncFinanceSheets() {
+  if (!sheetsConfigured()) return;
+  const [entries, closes, settings] = await Promise.all([listEntries(), listCloses(), getSettings()]);
+  await pushTabs([ledgerTab(entries, settings), closesTab(closes)]).catch(() => {});
+}
 
 async function callTool(name: string, args: Record<string, unknown>): Promise<string> {
   const all = await listReservations();
@@ -418,9 +453,51 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     ];
     if (partner) lines.push(`${partner}: gastos ${crc(list.filter((e) => e.type === 'gasto').reduce((a, e) => a + e.amount, 0))} en ${list.length} movimientos.`);
     if (args.listar || partner) {
-      lines.push(...list.map((e) => `• ${e.date} ${e.type === 'gasto' ? '−' : '+'}${crc(e.amount)} · ${e.category} · ${e.description}${e.partner ? ` · ${e.partner}` : ''}`));
+      lines.push(...list.map((e) => `• [${e.id.slice(0, 8)}] ${e.date} ${e.type === 'gasto' ? '−' : '+'}${crc(e.amount)} · ${e.category} · ${e.description}${e.partner ? ` · ${e.partner}` : ''}`));
     }
     return lines.join('\n');
+  }
+
+  if (name === 'eliminar_movimiento') {
+    const c = String(args.codigo ?? '').trim().replace(/[[\]]/g, '').toLowerCase();
+    if (c.length < 6) throw new Error('El código debe tener al menos 6 caracteres. Usa resumen_finanzas con listar: true para verlo.');
+    const [entries, closes] = await Promise.all([listEntries(), listCloses()]);
+    const matches = entries.filter((e) => e.id.toLowerCase().startsWith(c));
+    if (!matches.length) return `No encontré ningún movimiento con el código ${c}.`;
+    if (matches.length > 1) return 'Hay varios movimientos con ese código; usa más caracteres.';
+    const e = matches[0];
+    if (closes.some((x) => x.month === monthOf(e.date))) throw new Error(`${monthLabel(monthOf(e.date))} está cerrado. Reábrelo en el panel (Caja → Cierres) o usa borrar_finanzas para ese mes.`);
+    await deleteEntries([e.id]);
+    await syncFinanceSheets();
+    const [after, settings] = await Promise.all([listEntries(), getSettings()]);
+    const s = monthSummary(after, monthOf(e.date), settings);
+    return `✅ Borrado: ${e.type === 'gasto' ? 'gasto' : 'ingreso'} de ${crc(e.amount)} · ${e.category} · ${e.description} · ${e.date}.\n${monthLabel(s.month)}: ingresos ${crc(s.income)}, gastos ${crc(s.expenses)}, saldo de caja ${crc(s.closing)}.`;
+  }
+
+  if (name === 'borrar_finanzas') {
+    const all = args.alcance === 'todo';
+    const month = String(args.mes ?? '');
+    if (!all && !/^\d{4}-\d{2}$/.test(month)) throw new Error('Indica el mes como YYYY-MM, o usa alcance "todo".');
+    const [entries, closes, settings] = await Promise.all([listEntries(), listCloses(), getSettings()]);
+    const gone = all ? entries : entries.filter((e) => monthOf(e.date) === month);
+    // Later closes depend on this month's balance, so they are reopened too.
+    const goneCloses = all ? closes : closes.filter((x) => x.month >= month);
+    const inc = gone.filter((e) => e.type === 'ingreso').reduce((a, e) => a + e.amount, 0);
+    const exp = gone.filter((e) => e.type === 'gasto').reduce((a, e) => a + e.amount, 0);
+    const what = [
+      `${gone.length} movimiento${gone.length === 1 ? '' : 's'} (ingresos ${crc(inc)}, gastos ${crc(exp)})`,
+      goneCloses.length ? `${goneCloses.length} cierre${goneCloses.length === 1 ? '' : 's'} de mes (${goneCloses.map((x) => monthLabel(x.month)).join(', ')})` : '',
+      all && settings.initialBalance ? `el saldo inicial de ${crc(settings.initialBalance)}` : '',
+    ].filter(Boolean).join(', ');
+    const scope = all ? 'TODAS las finanzas' : `las finanzas de ${monthLabel(month)}`;
+    if (args.confirmar !== true) {
+      return `Esto borraría ${scope}: ${what}. Las reservas no se tocan. No se puede deshacer.\nPide al usuario que confirme y vuelve a llamar con confirmar: true.`;
+    }
+    await deleteEntries(gone.map((e) => e.id));
+    await deleteCloses(goneCloses.map((x) => x.month));
+    if (all) await saveSettings({ ...settings, initialBalance: 0 });
+    await syncFinanceSheets();
+    return `✅ Listo, se borraron ${scope}: ${what}.${all ? ' La caja quedó en cero.' : ''}${sheetsConfigured() ? ' En Google Sheets se actualizaron las pestañas de movimientos y cierres; los reportes exportados antes quedan como estaban hasta que se vuelvan a exportar.' : ''}`;
   }
 
   if (name === 'hoy') {
