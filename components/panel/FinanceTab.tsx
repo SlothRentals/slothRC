@@ -21,6 +21,7 @@ import {
   type MonthClose,
   type MonthSummary,
 } from '@/lib/panel/finance';
+import { IconAlert, IconLock } from './PanelIcons';
 
 const API = '/panel/api/finance';
 const input =
@@ -353,7 +354,7 @@ export default function FinanceTab() {
       if (msg) notify(msg);
       await load();
     } catch (e) {
-      notify(`⚠️ ${e instanceof Error ? e.message : 'Error'}`);
+      notify(e instanceof Error ? e.message : 'Error');
     } finally {
       setBusy('');
     }
@@ -393,13 +394,13 @@ export default function FinanceTab() {
     download(`sloth-${type === 'gasto' ? 'gastos' : 'ingresos'}-${month}.csv`, toCsv(entryRows(s.entries, type, vName)), 'text/csv;charset=utf-8');
   };
 
-  if (error) return <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">⚠️ {error}</p>;
+  if (error) return <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700"><IconAlert className="mr-1 inline h-4 w-4 align-[-3px]" />{error}</p>;
   if (!data || !s) return <p className="text-sm text-forest-muted">Cargando finanzas…</p>;
 
   const cashNow = data.entries.filter((e) => e.date <= today).reduce((a, e) => a + (e.type === 'ingreso' ? e.amount : -e.amount), data.settings.initialBalance || 0);
   const shown = s.entries.map((e, i) => ({ e, bal: s.balances[i] })).filter(({ e }) => filter === 'todos' || e.type === filter).reverse();
   const prev = monthSummary(data.entries, shiftMonth(month, -1), data.settings);
-  const delta = (a: number, b: number) => (b ? `${a >= b ? '▲' : '▼'} ${Math.abs(Math.round(((a - b) / b) * 100))}% vs mes anterior` : undefined);
+  const delta = (a: number, b: number) => (b ? `${a >= b ? '+' : '−'}${Math.abs(Math.round(((a - b) / b) * 100))}% vs mes anterior` : undefined);
   const exportBtn = 'rounded-lg border border-forest/15 bg-white px-3 py-2 text-xs font-semibold text-forest hover:bg-cream disabled:opacity-50';
 
   return (
@@ -412,7 +413,7 @@ export default function FinanceTab() {
           <button type="button" onClick={() => setMonth((m) => shiftMonth(m, -1))} aria-label="Mes anterior" className="h-10 w-10 rounded-xl border border-forest/20 bg-white">‹</button>
           <div className="flex-1 text-center lg:min-w-48">
             <div className="font-heading text-lg font-semibold text-forest">{monthLabel(month)}</div>
-            <div className={cn('text-xs font-medium', closed ? 'text-forest-muted' : 'text-amber-dark')}>{closed ? `🔒 Cerrado el ${closed.closedAt.slice(0, 10)}` : 'Mes abierto'}</div>
+            <div className={cn('text-xs font-medium', closed ? 'text-forest-muted' : 'text-amber-dark')}>{closed ? <><IconLock className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Cerrado el {closed.closedAt.slice(0, 10)}</> : 'Mes abierto'}</div>
           </div>
           <button type="button" onClick={() => setMonth((m) => shiftMonth(m, 1))} aria-label="Mes siguiente" className="h-10 w-10 rounded-xl border border-forest/20 bg-white">›</button>
         </div>
@@ -544,7 +545,7 @@ export default function FinanceTab() {
             {[...data.closes].sort((a, b) => b.month.localeCompare(a.month)).map((c, i) => (
               <div key={c.month} className="flex flex-wrap items-center gap-3 border-t border-forest/5 px-4 py-3 first:border-t-0">
                 <button type="button" onClick={() => { setMonth(c.month); setView('resumen'); }} className="min-w-0 flex-1 text-left">
-                  <div className="font-medium text-forest">🔒 {monthLabel(c.month)}</div>
+                  <div className="flex items-center gap-1.5 font-medium text-forest"><IconLock className="h-4 w-4" />{monthLabel(c.month)}</div>
                   <div className="text-xs text-gray-500">
                     Ingresos {formatCRC(c.income)} · Gastos {formatCRC(c.expenses)} · Ganancia <b className={c.net >= 0 ? 'text-emerald-700' : 'text-rose-700'}>{money(c.net)}</b>
                   </div>

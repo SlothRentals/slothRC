@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { fleet, guestName } from '@/lib/panel/fleet';
 import FinanceTab from './FinanceTab';
+import { IconAlert, IconBan, IconCalendar, IconCar, IconChart, IconCheck, IconEye, IconFile, IconForm, IconIdCard, IconLink, IconList, IconMail, IconPin, IconReceipt, IconWallet } from './PanelIcons';
 import { cn, formatCRC } from '@/lib/utils';
 import type { Reservation } from '@/lib/panel/types';
 import { buildQuotePdf, quoteTotals, type QuoteInput } from '@/lib/panel/quotePdf';
@@ -34,7 +35,7 @@ const labelCls = 'mb-1 block text-xs font-medium text-forest-muted';
 const card = 'rounded-2xl bg-white p-4 shadow-sm sm:p-5';
 
 type Draft = Omit<Reservation, 'id' | 'createdAt' | 'updatedAt' | 'email'> & { id?: string; createdAt?: string; email?: string };
-interface PanelConfig { email: boolean; ai: boolean; storage: string; uploads?: boolean }
+interface PanelConfig { email: boolean; storage: string; uploads?: boolean }
 
 function newDraft(vehicle = fleet[0].slug, start = todayCR()): Draft {
   const end = addDays(start, 2);
@@ -176,7 +177,7 @@ function ReservationForm({
           {days > 0 && <p className="text-xs text-forest-muted">{days} día{days === 1 ? '' : 's'} de alquiler</p>}
           {conflicts.length > 0 && (
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-              ⚠️ Choca con: {conflicts.map((c) => `${c.customer || 'Bloqueo'} (${c.start} → ${c.end})`).join(', ')}
+              <IconAlert className="inline h-4 w-4 align-[-3px]" /> Choca con: {conflicts.map((c) => `${c.customer || 'Bloqueo'} (${c.start} → ${c.end})`).join(', ')}
             </p>
           )}
 
@@ -232,7 +233,7 @@ function ReservationForm({
                   </button>
                 ))}
               </div>
-              <button type="button" onClick={showPreview} className="ml-auto rounded-lg border border-forest px-3 py-2 text-sm font-semibold text-forest">👁️ Ver correo</button>
+              <button type="button" onClick={showPreview} className="ml-auto rounded-lg border border-forest px-3 py-2 text-sm font-semibold text-forest"><IconEye className="inline h-4 w-4 align-[-3px]" /> Ver correo</button>
             </div>
           )}
           {!bloqueo && <GuestRegistration f={f} config={config} sendForm={sendForm} setSendForm={setSendForm} />}
@@ -276,7 +277,7 @@ const DOC_LABELS: Record<string, string> = { doc: 'Cédula / pasaporte', license
 function GuestDocs({ files, uploads }: { files: [string, string][]; uploads?: boolean }) {
   return (
     <div className="mt-3 rounded-lg border border-emerald-200 bg-white p-2">
-      <p className="text-sm font-semibold text-forest-dark">🪪 Credenciales</p>
+      <p className="text-sm font-semibold text-forest-dark"><IconIdCard className="inline h-4 w-4 align-[-3px]" /> Credenciales</p>
       {files.length > 0 ? (
         <div className="mt-2 grid grid-cols-3 gap-2">
           {files.map(([kind, path]) => {
@@ -284,7 +285,7 @@ function GuestDocs({ files, uploads }: { files: [string, string][]; uploads?: bo
             return (
               <a key={kind} href={url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-emerald-200 bg-white text-center text-xs">
                 {path.endsWith('.pdf') ? (
-                  <div className="flex h-24 items-center justify-center text-3xl">📄</div>
+                  <div className="flex h-24 items-center justify-center text-forest-muted"><IconFile className="h-9 w-9" /></div>
                 ) : (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={url} alt={DOC_LABELS[kind]} className="h-24 w-full object-cover" />
@@ -327,7 +328,7 @@ function GuestRegistration({ f, config, sendForm, setSendForm }: { f: Draft; con
     ];
     return (
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
-        <p className="text-sm font-semibold text-emerald-800">📝 Registro recibido ✅ <span className="font-normal text-emerald-700">· {new Date(c.submittedAt).toLocaleString('es-CR', { dateStyle: 'medium', timeStyle: 'short' })}</span></p>
+        <p className="text-sm font-semibold text-emerald-800"><IconForm className="inline h-4 w-4 align-[-3px]" /> Registro recibido <IconCheck className="inline h-4 w-4 align-[-3px]" /> <span className="font-normal text-emerald-700">· {new Date(c.submittedAt).toLocaleString('es-CR', { dateStyle: 'medium', timeStyle: 'short' })}</span></p>
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
           {rows.filter(([, v]) => v).map(([k, v]) => (
             <Fragment key={k}><dt className="text-forest-muted">{k}</dt><dd className="break-words font-medium">{v}</dd></Fragment>
@@ -341,7 +342,7 @@ function GuestRegistration({ f, config, sendForm, setSendForm }: { f: Draft; con
 
   return (
     <div className="space-y-2 rounded-xl bg-cream p-3">
-      <p className="text-sm font-semibold text-forest-dark">📝 Formulario de registro del cliente</p>
+      <p className="text-sm font-semibold text-forest-dark"><IconForm className="inline h-4 w-4 align-[-3px]" /> Formulario de registro del cliente</p>
       {f.status !== 'confirmada' ? (
         <p className="text-xs text-forest-muted">Se activa cuando la reserva esté <b>Confirmada</b>. El cliente llena sus datos y sube su cédula y licencia.</p>
       ) : (
@@ -352,7 +353,7 @@ function GuestRegistration({ f, config, sendForm, setSendForm }: { f: Draft; con
       )}
       {link && (
         <div className="flex gap-2">
-          <button type="button" onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); }} className="flex-1 rounded-lg border border-forest px-3 py-2 text-sm font-semibold text-forest">{copied ? '✓ Copiado' : '🔗 Copiar enlace'}</button>
+          <button type="button" onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); }} className="flex-1 rounded-lg border border-forest px-3 py-2 text-sm font-semibold text-forest">{copied ? <><IconCheck className="inline h-4 w-4 align-[-3px]" /> Copiado</> : <><IconLink className="inline h-4 w-4 align-[-3px]" /> Copiar enlace</>}</button>
           {f.phone && (
             <a
               href={`https://wa.me/${f.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`${f.lang === 'en' ? `Hi ${f.customer.split(' ')[0]}! 🦥🍃 Please complete your booking registration here: ${link}` : `¡Hola ${f.customer.split(' ')[0]}! 🦥🍃 Para agilizar la entrega, complete su registro aquí: ${link}`}`)}`}
@@ -501,7 +502,7 @@ function CalendarTab({ all, onNew, onOpen }: { all: Reservation[]; onNew: (vehic
                 <td className="sticky left-0 z-10 bg-white p-2 font-medium leading-tight text-forest">{week ? shortName(v.name) : v.name}</td>
                 {days.map((d) => {
                   const r = all.find((x) => x.vehicle === v.slug && occupies(x, d));
-                  const label = r && (r.start === d || (week && d === days[0])) ? (r.kind === 'bloqueo' ? '⛔' : (r.customer || '•').slice(0, week ? 4 : 3)) : '';
+                  const label = r && (r.start === d || (week && d === days[0])) ? (r.kind === 'bloqueo' ? <IconBan className="inline h-3.5 w-3.5" /> : (r.customer || '•').slice(0, week ? 4 : 3)) : '';
                   return (
                     <td key={d} className={cn('p-0.5', d === today && 'bg-amber-light/20')}>
                       {r ? (
@@ -665,7 +666,7 @@ function ListTab({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reservation)
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate font-semibold text-forest">{r.kind === 'bloqueo' ? 'Bloqueo' : r.customer || 'Sin nombre'}</div>
-                  <div className="text-sm text-gray-600">{vehicleName(r.vehicle)}{r.checkin ? ' · 📝 Registro ✅' : r.formToken ? ' · 📝 Registro pendiente' : ''}{r.guestFiles?.doc || r.guestFiles?.license ? ' · 🪪' : ''}</div>
+                  <div className="text-sm text-gray-600">{vehicleName(r.vehicle)}{r.checkin ? ' · Registro listo' : r.formToken ? ' · Registro pendiente' : ''}{r.guestFiles?.doc || r.guestFiles?.license ? <> · <IconIdCard className="inline h-4 w-4 align-[-3px]" /></> : ''}</div>
                 </div>
                 <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs', cls)}>{txt}</span>
               </div>
@@ -673,7 +674,7 @@ function ListTab({ all, onOpen }: { all: Reservation[]; onOpen: (r: Reservation)
                 <span>{shortDate(r.start)} → {shortDate(r.end)} · {rentalDays(r.start, r.end)} d</span>
                 {r.total > 0 && <b className="text-forest">{formatCRC(r.total)}</b>}
               </div>
-              {r.place && <div className="mt-1 text-xs text-gray-500">📍 {r.place}</div>}
+              {r.place && <div className="mt-1 flex items-center gap-1 text-xs text-gray-500"><IconPin className="h-3.5 w-3.5" /> {r.place}</div>}
             </button>
           );
         })}
@@ -910,7 +911,7 @@ function QuoteTab({ config, onBook }: { config: PanelConfig | null; onBook: (d: 
     });
     const data = await res.json().catch(() => ({}));
     setBusy('');
-    setMsg(res.ok ? `✅ Cotización enviada a ${q.email}` : `⚠️ ${data.error || 'No se pudo enviar'}`);
+    setMsg(res.ok ? `Cotización enviada a ${q.email}` : data.error || 'No se pudo enviar');
   };
   const whatsapp = () => {
     const text = `🦥🍃 Cotización Sloth Rent a Car\n${summaryEs}\n\n${summaryEn}`;
@@ -963,7 +964,7 @@ function QuoteTab({ config, onBook }: { config: PanelConfig | null; onBook: (d: 
           {busy === 'pdf' ? 'Generando…' : '⬇️ Descargar PDF'}
         </button>
         <button type="button" onClick={email} disabled={!!busy || !q.email} className="w-full rounded-lg border border-forest py-2.5 text-sm font-semibold text-forest disabled:opacity-40">
-          {busy === 'mail' ? 'Enviando…' : '✉️ Enviar PDF por correo'}
+          {busy === 'mail' ? 'Enviando…' : <><IconMail className="inline h-4 w-4 align-[-3px]" /> Enviar PDF por correo</>}
         </button>
         {config && !config.email && <p className="text-xs text-rose-700">El envío por correo necesita RESEND_API_KEY y EMAIL_FROM en Vercel.</p>}
         <button type="button" onClick={whatsapp} disabled={!q.phone} className="w-full rounded-lg bg-[#25D366] py-2.5 text-sm font-semibold text-white disabled:opacity-40">
@@ -996,77 +997,15 @@ function QuoteTab({ config, onBook }: { config: PanelConfig | null; onBook: (d: 
 }
 
 /* ------------------------------------------------------------------ */
-/* AI assistant                                                        */
-/* ------------------------------------------------------------------ */
-type ChatTurn = { role: 'user' | 'assistant'; content: string };
-
-function AssistantTab({ config }: { config: PanelConfig | null }) {
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const examples = ['¿Está disponible algún carro el 17 de diciembre?', '¿Qué vehículos de 7 pasajeros están libres del 20 al 24?', '¿Cuánto hemos facturado este mes?', '¿Qué entregas hay esta semana?'];
-
-  const ask = async (question: string) => {
-    if (!question.trim() || busy) return;
-    const next: ChatTurn[] = [...turns, { role: 'user', content: question.trim() }];
-    setTurns(next);
-    setText('');
-    setBusy(true);
-    const res = await fetch('/panel/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: next }) });
-    const data = await res.json().catch(() => ({}));
-    setBusy(false);
-    setTurns([...next, { role: 'assistant', content: res.ok ? data.reply : `⚠️ ${data.error || 'Error'}` }]);
-  };
-
-  return (
-    <div className={cn(card, 'flex h-[calc(100dvh-10.5rem)] flex-col md:h-auto md:min-h-[60vh]')}>
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="font-heading font-semibold text-forest">Pregúntele por disponibilidad, reservas o ingresos 🦥</h3>
-        {turns.length > 0 && <button type="button" onClick={() => setTurns([])} className="text-xs text-forest underline">Nueva conversación</button>}
-      </div>
-      {config && !config.ai && <p className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">Falta configurar ANTHROPIC_API_KEY en Vercel para usar el asistente.</p>}
-      <div className="flex-1 space-y-3 overflow-y-auto">
-        {turns.length === 0 && (
-          <div className="flex flex-wrap gap-2">
-            {examples.map((e) => (
-              <button key={e} type="button" onClick={() => ask(e)} className="rounded-full border border-forest/20 bg-sand-light px-3 py-1.5 text-left text-sm text-forest hover:bg-sand">
-                {e}
-              </button>
-            ))}
-          </div>
-        )}
-        {turns.map((t, i) => (
-          <div key={i} className={cn('max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm', t.role === 'user' ? 'ml-auto bg-forest text-white' : 'bg-sand-light text-gray-800')}>
-            {t.content}
-          </div>
-        ))}
-        {busy && <div className="w-fit rounded-2xl bg-sand-light px-4 py-2.5 text-sm text-forest-muted">Pensando…</div>}
-      </div>
-      <form
-        className="mt-4 flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          ask(text);
-        }}
-      >
-        <input className={input} placeholder="Ej: ¿Está libre el Rush del 17 al 19 de diciembre?" value={text} onChange={(e) => setText(e.target.value)} />
-        <button type="submit" disabled={busy || !text.trim()} className="rounded-lg bg-forest px-4 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
-      </form>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Shell                                                               */
 /* ------------------------------------------------------------------ */
 const TABS = [
-  { id: 'calendario', label: 'Calendario', short: 'Agenda', icon: '📅' },
-  { id: 'disponibilidad', label: 'Por vehículo', short: 'Carros', icon: '🚗' },
-  { id: 'reservas', label: 'Reservas', short: 'Reservas', icon: '📋' },
-  { id: 'cotizar', label: 'Cotizar', short: 'Cotizar', icon: '🧾' },
-  { id: 'estadisticas', label: 'Estadísticas', short: 'Datos', icon: '📊' },
-  { id: 'finanzas', label: 'Finanzas', short: 'Caja', icon: '💰' },
-  { id: 'asistente', label: 'Asistente IA', short: 'IA', icon: '🦥' },
+  { id: 'calendario', label: 'Calendario', short: 'Agenda', Icon: IconCalendar },
+  { id: 'disponibilidad', label: 'Por vehículo', short: 'Carros', Icon: IconCar },
+  { id: 'reservas', label: 'Reservas', short: 'Reservas', Icon: IconList },
+  { id: 'cotizar', label: 'Cotizar', short: 'Cotizar', Icon: IconReceipt },
+  { id: 'estadisticas', label: 'Estadísticas', short: 'Datos', Icon: IconChart },
+  { id: 'finanzas', label: 'Finanzas', short: 'Caja', Icon: IconWallet },
 ] as const;
 
 export default function AdminPanel() {
@@ -1159,7 +1098,7 @@ export default function AdminPanel() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-4 md:space-y-6 md:py-6">
-        {error && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">⚠️ {error}</p>}
+        {error && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700"><IconAlert className="mr-1 inline h-4 w-4 align-[-3px]" />{error}</p>}
         {toast && <p className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">{toast}</p>}
         {loading ? (
           <p className="text-sm text-forest-muted">Cargando…</p>
@@ -1173,7 +1112,6 @@ export default function AdminPanel() {
             )}
             {tab === 'disponibilidad' && <AvailabilityTab all={all} onNew={(v, d, e) => openNew(v, d, e)} onOpen={(r) => setDraft(r)} />}
             {tab === 'cotizar' && <QuoteTab config={config} onBook={(d) => setDraft(d)} />}
-            {tab === 'asistente' && <AssistantTab config={config} />}
             {tab === 'reservas' && <ListTab all={all} onOpen={(r) => setDraft(r)} />}
             {tab === 'estadisticas' && <StatsTab all={all} />}
             {tab === 'finanzas' && <FinanceTab />}
@@ -1182,7 +1120,7 @@ export default function AdminPanel() {
       </main>
 
       {/* Phone: floating "new booking" button + bottom tab bar */}
-      {tab !== 'asistente' && tab !== 'cotizar' && tab !== 'finanzas' && (
+      {tab !== 'cotizar' && tab !== 'finanzas' && (
         <button
           type="button"
           onClick={() => openNew()}
@@ -1192,7 +1130,7 @@ export default function AdminPanel() {
           +
         </button>
       )}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-forest/10 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-forest/10 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] md:hidden">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -1203,7 +1141,7 @@ export default function AdminPanel() {
             }}
             className={cn('flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium', tab === t.id ? 'text-forest' : 'text-gray-400')}
           >
-            <span className={cn('flex h-7 w-10 items-center justify-center rounded-full text-lg', tab === t.id && 'bg-sand')}>{t.icon}</span>
+            <span className={cn('flex h-7 w-10 items-center justify-center rounded-full', tab === t.id && 'bg-sand')}><t.Icon className="h-5 w-5" /></span>
             {t.short}
           </button>
         ))}
