@@ -8,11 +8,31 @@ const FOREST = '#1B4332';
 const SAND = '#FDF6E8';
 const MONEY = '"₡"#,##0;[Red]-"₡"#,##0';
 
+// Open this web app's URL in the browser to check the connection.
+function doGet() {
+  const ss = book();
+  return reply({ ok: true, mensaje: 'Conectado. El panel ya puede escribir en esta hoja.', hoja: ss.getUrl() });
+}
+
+// Works both when the script was opened from the sheet (Extensiones > Apps
+// Script) and when it was created on its own: then it makes the sheet
+// "Sloth Rent a Car - Finanzas" in your Drive and keeps using it.
+function book() {
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('SHEET_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  const ss = SpreadsheetApp.create('Sloth Rent a Car - Finanzas');
+  props.setProperty('SHEET_ID', ss.getId());
+  return ss;
+}
+
 function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     if (body.secret !== SECRET) return reply({ ok: false, error: 'Clave incorrecta (GOOGLE_SHEETS_SECRET).' });
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const ss = book();
     (body.sheets || []).forEach(function (t) { writeTab(ss, t); });
     // Drop the empty default tab once there is real data.
     const blank = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
