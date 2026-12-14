@@ -13,7 +13,7 @@ import {
   type MonthClose,
 } from '@/lib/panel/finance';
 import { deleteClose, deleteEntry, getEntry, getSettings, listCloses, listEntries, saveClose, saveEntries, saveSettings } from '@/lib/panel/financeStore';
-import { closesTab, ledgerTab, pushTabs, reportTab, sheetsConfigured, typeTab, type SheetTab } from '@/lib/panel/sheets';
+import { closesTab, ledgerTab, periodTab, pushTabs, reportTab, sheetsConfigured, typeTab, type SheetTab } from '@/lib/panel/sheets';
 
 export const dynamic = 'force-dynamic';
 
@@ -159,11 +159,15 @@ export async function POST(req: Request) {
 
     if (action === 'sheets') {
       const month = String(body.month ?? '');
-      if (!MONTH.test(month)) return bad('Mes inválido');
       const what = String(body.what ?? 'reporte');
+      const from = String(body.from ?? '');
+      const to = String(body.to ?? '');
+      if (what === 'periodo' ? !MONTH.test(from) || !MONTH.test(to) || to < from : !MONTH.test(month)) return bad('Mes o periodo inválido');
       const [entries, settings] = await Promise.all([listEntries(), getSettings()]);
       const tabs: SheetTab[] =
-        what === 'gastos'
+        what === 'periodo'
+          ? [periodTab(entries, from, to, settings)]
+          : what === 'gastos'
           ? [typeTab(entries, month, 'gasto')]
           : what === 'ingresos'
             ? [typeTab(entries, month, 'ingreso')]

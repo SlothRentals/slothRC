@@ -225,3 +225,64 @@ export function toCsv(rows: (string | number)[][]): string {
   // BOM so Excel opens accents correctly; Google Sheets ignores it.
   return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\n');
 }
+
+/* ------------------------- multi-month period cut ------------------------- */
+export interface PeriodSummary {
+  from: string; // YYYY-MM
+  to: string; // YYYY-MM
+  months: MonthSummary[];
+  opening: number;
+  closing: number;
+  income: number;
+  expenses: number;
+  net: number;
+  margin: number;
+  avgNet: number; // per month
+  best?: MonthSummary;
+  worst?: MonthSummary;
+  expenseByCategory: Record<string, number>;
+  expenseByPartner: Record<string, number>;
+  incomeByCategory: Record<string, number>;
+}
+
+export function monthsBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let m = from; m <= to && out.length < 240; m = shiftMonth(m, 1)) out.push(m);
+  return out;
+}
+
+export function periodLabel(from: string, to: string): string {
+  if (from === to) return monthLabel(from);
+  if (from.endsWith('-01') && to.endsWith('-12') && from.slice(0, 4) === to.slice(0, 4)) return `Año ${from.slice(0, 4)}`;
+  return `${monthLabel(from)} – ${monthLabel(to)}`;
+}
+
+export function periodSummary(all: FinanceEntry[], from: string, to: string, settings: FinanceSettings): PeriodSummary {
+  const months = monthsBetween(from, to).map((m) => monthSummary(all, m, settings));
+  const add = (key: 'expenseByCategory' | 'expenseByPartner' | 'incomeByCategory') => {
+    const out: Record<string, number> = {};
+    for (const m of months) for (const [k, v] of Object.entries(m[key])) out[k] = (out[k] || 0) + v;
+    return out;
+  };
+  const income = months.reduce((s, m) => s + m.income, 0);
+  const expenses = months.reduce((s, m) => s + m.expenses, 0);
+  const active = months.filter((m) => m.income || m.expenses);
+  const byNet = [...active].sort((a, b) => b.net - a.net);
+  return {
+    from,
+    to,
+    months,
+    opening: months[0]?.opening ?? 0,
+    closing: months[months.length - 1]?.closing ?? 0,
+    income,
+    expenses,
+    net: income - expenses,
+    margin: income ? (income - expenses) / income : 0,
+    avgNet: months.length ? (income - expenses) / months.length : 0,
+    best: byNet[0],
+    worst: byNet.length > 1 ? byNet[byNet.length - 1] : undefined,
+    expenseByCategory: add('expenseByCategory'),
+    expenseByPartner: add('expenseByPartner'),
+    incomeByCategory: add('incomeByCategory'),
+  };
+}

@@ -13,6 +13,8 @@ import {
   monthLabel,
   monthOf,
   monthSummary,
+  periodLabel,
+  periodSummary,
   shiftMonth,
   toCsv,
   type EntryType,
@@ -32,7 +34,7 @@ const vName = (slug?: string) => (slug ? fleet.find((v) => v.slug === slug)?.nam
 const money = (n: number) => (n < 0 ? `−${formatCRC(-n)}` : formatCRC(n));
 const dayLabel = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('es-CR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-type View = 'resumen' | 'movimientos' | 'socios' | 'cierres';
+type View = 'resumen' | 'movimientos' | 'socios' | 'cierres' | 'periodo';
 type Draft = Partial<FinanceEntry> & { type: EntryType };
 
 interface Data {
@@ -302,6 +304,160 @@ function EntryRow({ e, balance, onOpen }: { e: FinanceEntry; balance?: number; o
 }
 
 /* ------------------------------------------------------------------ */
+/* Period cut: several months or whole years                           */
+/* ------------------------------------------------------------------ */
+type Preset = '3' | '6' | '12' | 'año' | 'año-1' | 'libre';
+
+function PeriodView({ data, busy, run }: { data: Data; busy: string; run: (key: string, fn: () => Promise<string | void>) => void }) {
+  const now = todayCR().slice(0, 7);
+  const year = Number(now.slice(0, 4));
+  const [preset, setPreset] = useState<Preset>('6');
+  const [custom, setCustom] = useState({ from: `${year}-01`, to: now });
+  const range =
+    preset === 'libre'
+      ? custom
+      : preset === 'año'
+        ? { from: `${year}-01`, to: now }
+        : preset === 'año-1'
+          ? { from: `${year - 1}-01`, to: `${year - 1}-12` }
+          : { from: shiftMonth(now, -Number(preset) + 1), to: now };
+  const valid = /^\d{4}-\d{2}$/.test(range.from) && /^\d{4}-\d{2}$/.test(range.to) && range.from <= range.to;
+  const p = useMemo(() => (valid ? periodSummary(data.entries, range.from, range.to, data.settings) : null), [data, range.from, range.to, valid]);
+  const max = Math.max(1, ...(p?.months.flatMap((m) => [m.income, m.expenses]) ?? []));
+  const btn = 'rounded-lg border border-forest/15 bg-white px-3 py-2 text-xs font-semibold text-forest hover:bg-cream disabled:opacity-50';
+  const presets: [Preset, string][] = [['3', '3 meses'], ['6', '6 meses'], ['12', '12 meses'], ['año', `Año ${year}`], ['año-1', `Año ${year - 1}`], ['libre', 'Elegir']];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        {presets.map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setPreset(id)} className={cn('rounded-full border px-3 py-1.5 text-sm', preset === id ? 'border-forest bg-forest text-white' : 'border-forest/15 bg-white text-forest')}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {preset === 'libre' && (
+        <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+          <div><label className={labelCls}>Desde</label><input type="month" className={input} value={custom.from} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} /></div>
+          <div><label className={labelCls}>Hasta</label><input type="month" className={input} value={custom.to} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} /></div>
+        </div>
+      )}
+      {!p ? (
+        <p className="text-sm text-rose-700">Elige un periodo válido.</p>
+      ) : (
+        <>
+          <h3 className="font-heading text-lg font-semibold text-forest">Corte {periodLabel(p.from, p.to)}</h3>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <Kpi title="Ingresos" value={formatCRC(p.income)} tone="up" />
+            <Kpi title="Gastos" value={formatCRC(p.expenses)} tone="down" />
+            <Kpi title="Ganancia" value={money(p.net)} tone={p.net >= 0 ? 'up' : 'down'} sub={p.income ? `Margen ${Math.round(p.margin * 100)}%` : undefined} />
+            <Kpi title="Promedio por mes" value={money(p.avgNet)} sub={`Saldo final ${money(p.closing)}`} />
+          </div>
+
+          <div className={card}>
+            <h3 className="mb-3 font-heading font-semibold text-forest">Mes por mes</h3>
+            <div className="overflow-x-auto">
+              <div className="flex h-44 items-end gap-1.5" style={{ minWidth: `${p.months.length * 34}px` }}>
+                {p.months.map((m) => (
+                  <div key={m.month} className="flex flex-1 flex-col items-center gap-1" title={`${monthLabel(m.month)}: ingresos ${formatCRC(m.income)}, gastos ${formatCRC(m.expenses)}, ganancia ${money(m.net)}`}>
+                    <span className={cn('text-[10px] font-semibold', m.net >= 0 ? 'text-emerald-700' : 'text-rose-700')}>{m.income || m.expenses ? `${m.net >= 0 ? '+' : '−'}${Math.round(Math.abs(m.net) / 1000)}k` : ''}</span>
+                    <div className="flex h-28 w-full items-end justify-center gap-0.5">
+                      <div className="w-1/2 max-w-4 rounded-t bg-emerald-600" style={{ height: `${(m.income / max) * 100}%` }} />
+                      <div className="w-1/2 max-w-4 rounded-t bg-rose-500" style={{ height: `${(m.expenses / max) * 100}%` }} />
+                    </div>
+                    <span className="text-[10px] text-forest-muted">{monthLabel(m.month).slice(0, 3)}{p.from.slice(0, 4) !== p.to.slice(0, 4) ? ` ${m.month.slice(2, 4)}` : ''}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl bg-white shadow-sm">
+            <table className="w-full whitespace-nowrap text-xs sm:text-sm">
+              <thead className="bg-sand-light text-left text-xs text-forest-muted">
+                <tr><th className="px-2 py-2.5 sm:p-3">Mes</th><th className="px-2 py-2.5 sm:p-3 text-right">Ingresos</th><th className="px-2 py-2.5 sm:p-3 text-right">Gastos</th><th className="px-2 py-2.5 sm:p-3 text-right">Ganancia</th><th className="hidden px-2 py-2.5 sm:p-3 text-right sm:table-cell">Saldo final</th></tr>
+              </thead>
+              <tbody>
+                {p.months.map((m) => (
+                  <tr key={m.month} className="border-t border-forest/5">
+                    <td className="px-2 py-2.5 sm:p-3 font-medium text-forest">
+                      <span className="flex items-center gap-1.5">{data.closes.some((c) => c.month === m.month) && <IconLock className="h-3.5 w-3.5 text-forest-muted" />}<span className="sm:hidden">{monthLabel(m.month).slice(0, 3)} {m.month.slice(2, 4)}</span><span className="hidden sm:inline">{monthLabel(m.month)}</span></span>
+                    </td>
+                    <td className="px-2 py-2.5 sm:p-3 text-right">{formatCRC(m.income)}</td>
+                    <td className="px-2 py-2.5 sm:p-3 text-right">{formatCRC(m.expenses)}</td>
+                    <td className={cn('px-2 py-2.5 sm:p-3 text-right font-semibold', m.net >= 0 ? 'text-emerald-700' : 'text-rose-700')}>{money(m.net)}</td>
+                    <td className="hidden px-2 py-2.5 sm:p-3 text-right sm:table-cell">{money(m.closing)}</td>
+                  </tr>
+                ))}
+                <tr className="border-t-2 border-forest/20 bg-cream font-semibold">
+                  <td className="px-2 py-2.5 sm:p-3 text-forest">Total</td>
+                  <td className="px-2 py-2.5 sm:p-3 text-right">{formatCRC(p.income)}</td>
+                  <td className="px-2 py-2.5 sm:p-3 text-right">{formatCRC(p.expenses)}</td>
+                  <td className={cn('px-2 py-2.5 sm:p-3 text-right', p.net >= 0 ? 'text-emerald-700' : 'text-rose-700')}>{money(p.net)}</td>
+                  <td className="hidden px-2 py-2.5 sm:p-3 text-right sm:table-cell">{money(p.closing)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {p.best && (
+            <p className="text-sm text-forest-muted">
+              Mejor mes: <b className="text-forest">{monthLabel(p.best.month)}</b> ({money(p.best.net)}){p.worst && <> · Más bajo: <b className="text-forest">{monthLabel(p.worst.month)}</b> ({money(p.worst.net)})</>}
+            </p>
+          )}
+
+          <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
+            <Bars title="Gastos por socio" data={p.expenseByPartner} color="bg-amber" empty="Sin gastos en el periodo." />
+            <Bars title="Gastos por categoría" data={p.expenseByCategory} color="bg-rose-500" empty="Sin gastos en el periodo." />
+          </div>
+
+          <div className={card}>
+            <h3 className="mb-3 font-heading font-semibold text-forest">Descargar el corte</h3>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => run('pdf-periodo', async () => {
+                  const { buildFinancePdf } = await import('@/lib/panel/financePdf');
+                  (await buildFinancePdf('periodo', null, p)).save(`sloth-corte-${p.from}-a-${p.to}.pdf`);
+                })}
+                className="rounded-lg bg-forest px-3 py-2 text-xs font-semibold text-white hover:bg-forest-light disabled:opacity-50"
+              >
+                {busy === 'pdf-periodo' ? '…' : 'PDF con estadísticas'}
+              </button>
+              {data.sheets && (
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={!!busy}
+                  onClick={() => run('sheets-periodo', async () => {
+                    const d = await post({ action: 'sheets', what: 'periodo', from: p.from, to: p.to });
+                    if (d.url) window.open(d.url, '_blank', 'noopener');
+                    return `Listo en Google Sheets: ${d.tabs.join(', ')}.`;
+                  })}
+                >
+                  {busy === 'sheets-periodo' ? '…' : 'Google Sheets'}
+                </button>
+              )}
+              <button
+                type="button"
+                className={btn}
+                onClick={() => download(
+                  `sloth-corte-${p.from}-a-${p.to}.csv`,
+                  toCsv([['Mes', 'Ingresos', 'Gastos', 'Ganancia', 'Saldo final'], ...p.months.map((m) => [monthLabel(m.month), m.income, m.expenses, m.net, m.closing]), ['Total', p.income, p.expenses, p.net, p.closing]]),
+                  'text/csv;charset=utf-8',
+                )}
+              >
+                CSV
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Main                                                                */
 /* ------------------------------------------------------------------ */
 export default function FinanceTab() {
@@ -408,7 +564,7 @@ export default function FinanceTab() {
       {toast && <p className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">{toast}</p>}
 
       {/* Month + actions */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      <div className={cn('flex flex-col gap-3 lg:flex-row lg:items-center', view === 'periodo' && 'hidden')}>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => setMonth((m) => shiftMonth(m, -1))} aria-label="Mes anterior" className="h-10 w-10 rounded-xl border border-forest/20 bg-white">‹</button>
           <div className="flex-1 text-center lg:min-w-48">
@@ -429,10 +585,10 @@ export default function FinanceTab() {
       </div>
 
       {/* Sub tabs */}
-      <div className="grid grid-cols-4 rounded-xl bg-white p-1 shadow-sm sm:inline-grid">
-        {([['resumen', 'Resumen'], ['movimientos', 'Movimientos'], ['socios', 'Socios'], ['cierres', 'Cierres']] as const).map(([id, label]) => (
-          <button key={id} type="button" onClick={() => setView(id)} className={cn('rounded-lg px-2 py-2 text-xs font-medium sm:px-4 sm:text-sm', view === id ? 'bg-forest text-white' : 'text-forest')}>
-            {label}
+      <div className="grid grid-cols-5 rounded-xl bg-white p-1 shadow-sm sm:inline-grid">
+        {([['resumen', 'Mes', 'Resumen'], ['movimientos', 'Lista', 'Movimientos'], ['socios', 'Socios', 'Socios'], ['cierres', 'Cierres', 'Cierres'], ['periodo', 'Corte', 'Corte de periodo']] as const).map(([id, short, label]) => (
+          <button key={id} type="button" onClick={() => setView(id)} className={cn('rounded-lg px-1 py-2 text-xs font-medium sm:px-4 sm:text-sm', view === id ? 'bg-forest text-white' : 'text-forest')}>
+            <span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span>
           </button>
         ))}
       </div>
@@ -481,6 +637,8 @@ export default function FinanceTab() {
           <p className="text-xs text-forest-muted">Saldo de caja hoy: <b>{money(cashNow)}</b>. Los gastos de cada socio se rebajan del saldo.</p>
         </>
       )}
+
+      {view === 'periodo' && <PeriodView data={data} busy={busy} run={run} />}
 
       {view === 'movimientos' && (
         <div className="space-y-3">

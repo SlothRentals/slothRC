@@ -78,7 +78,7 @@ Secciones:
 - **Reservas**: lista con búsqueda (cliente, teléfono, vehículo), fechas, entrega, total, adelanto y estado. Al guardar una reserva con correo del huésped se le puede enviar la confirmación (ES/EN) automáticamente.
 - **Cotizar**: arma la cotización (vehículo, fechas, deducible cero, entrega, descuento), descarga el PDF con marca, lo envía por correo o resume por WhatsApp, y la convierte en reserva.
 - **Estadísticas**: por semana, mes o año: cantidad de alquileres, días alquilados, ocupación, ingresos y detalle por vehículo; en vista anual, ingresos por mes.
-- **Finanzas**: ingresos y gastos con saldo de caja, gastos por socio (Manuel, Carlos, Diego, MDC Capital), cerrar mes, exportar solo gastos o solo ingresos (PDF, CSV, Google Sheets) y reporte mensual con estadísticas.
+- **Finanzas**: ingresos y gastos con saldo de caja, gastos por socio (Manuel, Carlos, Diego, MDC Capital), cerrar mes, exportar solo gastos o solo ingresos (PDF, CSV, Google Sheets) reporte mensual con estadísticas y corte de varios meses o años.
 
 ---
 

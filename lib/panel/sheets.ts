@@ -9,6 +9,8 @@ import {
   entryRows,
   monthLabel,
   monthSummary,
+  periodLabel,
+  periodSummary,
   signed,
   type EntryType,
   type FinanceEntry,
@@ -116,4 +118,27 @@ export function reportTab(entries: FinanceEntry[], month: string, settings: Fina
     ...s.daily.filter((d) => d.income || d.expenses).map((d) => [d.date, d.income, d.expenses, d.balance]),
   ];
   return { name: `Reporte ${month}`, rows, money: [2, 3, 4] };
+}
+
+export function periodTab(entries: FinanceEntry[], from: string, to: string, settings: FinanceSettings): SheetTab {
+  const p = periodSummary(entries, from, to, settings);
+  const rows: (string | number)[][] = [
+    ['Mes', 'Saldo inicial', 'Ingresos', 'Gastos', 'Ganancia', 'Saldo final'],
+    ...p.months.map((m) => [monthLabel(m.month), m.opening, m.income, m.expenses, m.net, m.closing]),
+    ['TOTAL', p.opening, p.income, p.expenses, p.net, p.closing],
+    [],
+    [`Corte ${periodLabel(from, to)}`, ''],
+    ['Promedio de ganancia por mes', p.avgNet],
+    ['Margen', p.income ? `${Math.round(p.margin * 100)}%` : '—'],
+    [],
+    ['Gastos por socio', ''],
+    ...Object.entries(p.expenseByPartner).sort((a, b) => b[1] - a[1]),
+    [],
+    ['Gastos por categoría', ''],
+    ...Object.entries(p.expenseByCategory).sort((a, b) => b[1] - a[1]),
+    [],
+    ['Ingresos por categoría', ''],
+    ...Object.entries(p.incomeByCategory).sort((a, b) => b[1] - a[1]),
+  ];
+  return { name: from === to ? `Corte ${from}` : `Corte ${from} a ${to}`, rows, money: [2, 3, 4, 5, 6] };
 }

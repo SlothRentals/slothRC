@@ -11,7 +11,7 @@ import { listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/panel/fleet';
 import { addDays, overlapDays, rentalDays, todayCR } from '@/lib/panel/dates';
-import { PARTNERS, PAY_METHODS, monthLabel, monthOf, monthSummary, resolveCategory, resolvePartner, type FinanceEntry } from '@/lib/panel/finance';
+import { PARTNERS, PAY_METHODS, monthLabel, monthOf, monthSummary, periodLabel, periodSummary, resolveCategory, resolvePartner, type FinanceEntry } from '@/lib/panel/finance';
 import { getSettings, listCloses, listEntries, saveEntries } from '@/lib/panel/financeStore';
 import { ledgerTab, closesTab, pushTabs, sheetsConfigured } from '@/lib/panel/sheets';
 
@@ -204,13 +204,15 @@ const TOOLS = [
   {
     name: 'resumen_finanzas',
     title: 'Resumen de finanzas del mes',
-    description: 'Ingresos, gastos, ganancia, saldo de caja, gastos por socio y por categoría de un mes, y si el mes ya está cerrado. Puede listar los movimientos.',
+    description: 'Ingresos, gastos, ganancia, saldo de caja, gastos por socio y por categoría de un mes, y si el mes ya está cerrado. Puede listar los movimientos. Con desde_mes y hasta_mes da el corte de varios meses o de un año.',
     inputSchema: {
       type: 'object',
       properties: {
         mes: { type: 'string', description: 'YYYY-MM. Por defecto el mes actual.' },
         socio: { type: 'string', enum: [...PARTNERS], description: 'Opcional: solo los movimientos de este socio' },
         listar: { type: 'boolean', description: 'true para incluir cada movimiento' },
+        desde_mes: { type: 'string', description: 'Opcional, YYYY-MM: con hasta_mes da el corte de varios meses o de un año (totales, mes por mes, por socio y categoría)' },
+        hasta_mes: { type: 'string', description: 'Opcional, YYYY-MM' },
       },
     },
     annotations: { readOnlyHint: true },
@@ -379,6 +381,25 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     if (sheetsConfigured()) await pushTabs([ledgerTab(entries, settings), closesTab(closes)]).catch(() => {});
     const s = monthSummary(entries, monthOf(date), settings);
     return `✅ ${type === 'gasto' ? 'Gasto' : 'Ingreso'} registrado: ${crc(amount)} · ${entry.category} · ${entry.description}${partner ? ` · ${type === 'gasto' ? 'pagó' : 'socio'} ${partner}` : ''}${v ? ` · ${v.name}` : ''} · ${date}.\n${monthLabel(s.month)}: ingresos ${crc(s.income)}, gastos ${crc(s.expenses)}, ganancia ${crc(s.net)}, saldo de caja ${crc(s.closing)}.`;
+  }
+
+  if (name === 'resumen_finanzas' && args.desde_mes) {
+    const MONTH = /^\d{4}-\d{2}$/;
+    const from = String(args.desde_mes);
+    const to = String(args.hasta_mes ?? today.slice(0, 7));
+    if (!MONTH.test(from) || !MONTH.test(to) || to < from) throw new Error('desde_mes y hasta_mes deben ser YYYY-MM, en orden.');
+    const [entries, settings] = await Promise.all([listEntries(), getSettings()]);
+    const p = periodSummary(entries, from, to, settings);
+    const fmt = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${crc(n)}`).join('; ') || 'ninguno';
+    return [
+      `Corte ${periodLabel(from, to)}:`,
+      `Ingresos ${crc(p.income)} · Gastos ${crc(p.expenses)} · Ganancia ${crc(p.net)}${p.income ? ` (margen ${Math.round(p.margin * 100)}%)` : ''} · Promedio por mes ${crc(p.avgNet)} · Saldo final ${crc(p.closing)}`,
+      p.best ? `Mejor mes: ${monthLabel(p.best.month)} (${crc(p.best.net)})${p.worst ? ` · Más bajo: ${monthLabel(p.worst.month)} (${crc(p.worst.net)})` : ''}` : '',
+      `Gastos por socio: ${fmt(p.expenseByPartner)}`,
+      `Gastos por categoría: ${fmt(p.expenseByCategory)}`,
+      'Mes por mes:',
+      ...p.months.map((m) => `• ${monthLabel(m.month)}: ingresos ${crc(m.income)}, gastos ${crc(m.expenses)}, ganancia ${crc(m.net)}`),
+    ].filter(Boolean).join('\n');
   }
 
   if (name === 'resumen_finanzas') {
