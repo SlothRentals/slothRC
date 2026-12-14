@@ -23,7 +23,7 @@ import {
   type MonthClose,
   type MonthSummary,
 } from '@/lib/panel/finance';
-import { IconAlert, IconLock } from './PanelIcons';
+import { IconAlert, IconCheck, IconLock } from './PanelIcons';
 
 const API = '/panel/api/finance';
 const input =
@@ -52,19 +52,18 @@ async function post(body: unknown) {
 }
 
 /** Sends tabs to Google Sheets, then opens the sheet or downloads it as Excel (charts included). */
-async function sheetsExport(body: Record<string, unknown>, excel: boolean): Promise<string> {
-  // Open the tab right away so phones don't block it as a pop-up.
-  const win = window.open('', '_blank');
-  try {
-    const d = await post({ action: 'sheets', ...body });
-    const target = excel ? d.excel : d.url;
-    if (win && target) win.location.href = target;
-    else win?.close();
-    return excel ? `Excel listo (${d.tabs.join(', ')}), con gráficas.` : `Listo en Google Sheets: ${d.tabs.join(', ')}.`;
-  } catch (e) {
-    win?.close();
-    throw e;
-  }
+interface SheetLink { text: string; href: string; label: string }
+
+// No window is opened before the request: on phones (and in the installed
+// app) a pre-opened blank tab steals focus and loses the result. Instead the
+// panel shows a button to open the sheet once it is ready.
+async function sheetsExport(body: Record<string, unknown>, excel: boolean): Promise<SheetLink> {
+  const d = await post({ action: 'sheets', ...body });
+  const href = excel ? d.excel : d.url;
+  if (!href) throw new Error('Google Sheets no devolvió el enlace de la hoja.');
+  return excel
+    ? { text: `Excel listo (${d.tabs.join(', ')}), con gráficas.`, href, label: 'Descargar Excel' }
+    : { text: `Listo en Google Sheets: ${d.tabs.join(', ')}.`, href, label: 'Abrir Google Sheets' };
 }
 
 function download(name: string, content: BlobPart, type: string) {
@@ -326,7 +325,7 @@ function EntryRow({ e, balance, onOpen }: { e: FinanceEntry; balance?: number; o
 /* ------------------------------------------------------------------ */
 type Preset = '3' | '6' | '12' | 'año' | 'año-1' | 'libre';
 
-function PeriodView({ data, busy, run }: { data: Data; busy: string; run: (key: string, fn: () => Promise<string | void>) => void }) {
+function PeriodView({ data, busy, run }: { data: Data; busy: string; run: (key: string, fn: () => Promise<string | SheetLink | void>) => void }) {
   const now = todayCR().slice(0, 7);
   const year = Number(now.slice(0, 4));
   const [preset, setPreset] = useState<Preset>('6');
@@ -483,6 +482,8 @@ export default function FinanceTab() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
+  const [link, setLink] = useState<SheetLink | null>(null);
+  const [fail, setFail] = useState('');
   const [month, setMonth] = useState(todayCR().slice(0, 7));
   const [view, setView] = useState<View>('resumen');
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -524,14 +525,22 @@ export default function FinanceTab() {
     setDraft({ type, date, amount: 0, category: type === 'gasto' ? EXPENSE_CATEGORIES[0] : INCOME_CATEGORIES[0], description: '', partner: partner ?? '', method: '' });
   };
 
-  const run = async (key: string, fn: () => Promise<string | void>) => {
+  const run = async (key: string, fn: () => Promise<string | SheetLink | void>) => {
     setBusy(key);
+    setFail('');
+    setLink(null);
     try {
-      const msg = await fn();
-      if (msg) notify(msg);
+      const out = await fn();
+      if (typeof out === 'string') notify(out);
+      else if (out) {
+        setLink(out);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
       await load();
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Error');
+      // Errors stay on screen until closed, so they can be read or screenshotted.
+      setFail(e instanceof Error ? e.message : 'Error');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setBusy('');
     }
@@ -578,6 +587,24 @@ export default function FinanceTab() {
   return (
     <div className="space-y-4">
       {toast && <p className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">{toast}</p>}
+      {busy.startsWith('sheets') || busy.startsWith('excel') ? (
+        <p className="rounded-xl bg-cream p-4 text-sm text-forest">Preparando la hoja con gráficas. Puede tardar unos 20 segundos, no cierres esta pantalla.</p>
+      ) : null}
+      {link && (
+        <div className="flex flex-col gap-3 rounded-xl bg-emerald-50 p-4 sm:flex-row sm:items-center">
+          <p className="flex-1 text-sm text-emerald-800"><IconCheck className="mr-1 inline h-4 w-4 align-[-3px]" />{link.text}</p>
+          <div className="flex gap-2">
+            <a href={link.href} target="_blank" rel="noopener noreferrer" className="flex-1 rounded-lg bg-forest px-4 py-2.5 text-center text-sm font-semibold text-white sm:flex-none">{link.label}</a>
+            <button type="button" onClick={() => setLink(null)} aria-label="Cerrar" className="rounded-lg border border-emerald-200 bg-white px-3 text-sm text-emerald-800">×</button>
+          </div>
+        </div>
+      )}
+      {fail && (
+        <div className="flex items-start gap-3 rounded-xl bg-rose-50 p-4 text-sm text-rose-700">
+          <p className="flex-1"><IconAlert className="mr-1 inline h-4 w-4 align-[-3px]" />{fail}</p>
+          <button type="button" onClick={() => setFail('')} aria-label="Cerrar" className="text-rose-700">×</button>
+        </div>
+      )}
 
       {/* Month + actions */}
       <div className={cn('flex flex-col gap-3 lg:flex-row lg:items-center', view === 'periodo' && 'hidden')}>

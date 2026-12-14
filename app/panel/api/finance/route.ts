@@ -16,6 +16,8 @@ import { deleteClose, deleteEntry, getEntry, getSettings, listCloses, listEntrie
 import { closesTab, ledgerTab, periodTab, pushTabs, reportTab, sheetsConfigured, typeTab, type SheetTab } from '@/lib/panel/sheets';
 
 export const dynamic = 'force-dynamic';
+// Writing a full report with charts in Google Sheets can take a while.
+export const maxDuration = 60;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-\d{2}$/;
