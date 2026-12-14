@@ -34,7 +34,7 @@ export default function PanelLogin() {
         <div className="-mx-6 -mt-6 flex flex-col items-center gap-2 rounded-t-3xl bg-forest-dark px-6 pb-5 pt-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/LOGOSLOTH.png" alt="Sloth Rent a Car" className="h-16 w-auto" />
-          <p className="text-sm font-medium text-white/80">Panel privado 🦥🍃</p>
+          <p className="text-sm font-medium text-white/80">Panel privado</p>
         </div>
 
         {/* Hidden username so the phone's password manager saves the login too. */}
@@ -67,7 +67,7 @@ export default function PanelLogin() {
           </span>
         </label>
 
-        {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">⚠️ {error}</p>}
+        {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
         <button type="submit" disabled={busy || !password} className="w-full rounded-xl bg-amber py-3.5 text-base font-bold text-forest-dark transition hover:bg-amber-light disabled:opacity-60">
           {busy ? 'Entrando…' : 'Entrar'}

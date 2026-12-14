@@ -11,7 +11,7 @@ export async function GET(req: Request) {
     return Response.json({ error: 'No autorizado' }, { status: 401 });
   }
   return Response.json(
-    { email: emailConfigured(), ai: Boolean(process.env.ANTHROPIC_API_KEY), storage: storageMode, uploads: uploadsAvailable() },
+    { email: emailConfigured(), storage: storageMode, uploads: uploadsAvailable() },
     { headers: { 'Cache-Control': 'no-store' } },
   );
 }
