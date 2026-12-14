@@ -509,7 +509,9 @@ export default function FinanceTab() {
 
   const notify = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 7000);
+    // The message shows at the top; on the phone the buttons are far below it.
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setTimeout(() => setToast(''), 12000);
   };
 
   const s = useMemo(() => (data ? monthSummary(data.entries, month, data.settings) : null), [data, month]);
