@@ -157,7 +157,7 @@ function writeTab(ss, t) {
 
   // Charts
   (t.charts || []).forEach(function (c) {
-    let b = sh.newChart();
+    let b = tolerant(sh.newChart());
     c.ranges.forEach(function (r) { b = b.addRange(sh.getRange(r.row, r.col, r.numRows, r.numCols)); });
     const type = { pie: Charts.ChartType.PIE, column: Charts.ChartType.COLUMN, bar: Charts.ChartType.BAR, line: Charts.ChartType.LINE, combo: Charts.ChartType.COMBO }[c.type];
     b = b.setChartType(type)
@@ -175,7 +175,7 @@ function writeTab(ss, t) {
       b = b.setOption('pieHole', 0.5).setOption('pieSliceText', 'percentage')
         .setOption('pieSliceBorderColor', '#FFFFFF').setOption('chartArea', { left: 16, top: 48, width: '92%', height: '78%' });
     } else {
-      b = b.setOption('chartArea', { left: 80, top: 48, right: 20, bottom: 56 })
+      b = b.setOption('chartArea', { left: 80, top: 48, width: '80%', height: '68%' })
         .setOption('vAxis', { format: '₡#,##0', gridlines: { color: '#EEF0EC' }, minorGridlines: { count: 0 }, textStyle: { color: MUTED, fontSize: 9 } })
         .setOption('hAxis', { textStyle: { color: MUTED, fontSize: 9 } });
     }
@@ -187,12 +187,35 @@ function writeTab(ss, t) {
       if (c.secondaryAxis) {
         const axis = { format: '₡#,##0', gridlines: { color: '#EEF0EC' }, minorGridlines: { count: 0 }, textStyle: { color: MUTED, fontSize: 9 } };
         b = b.setOption('vAxes', { 0: axis, 1: { format: '₡#,##0', gridlines: { count: 0 }, textStyle: { color: FOREST, fontSize: 9 } } })
-          .setOption('chartArea', { left: 80, top: 48, right: 90, bottom: 56 });
+          .setOption('chartArea', { left: 80, top: 48, width: '72%', height: '68%' });
       }
     }
     if (c.type === 'bar') b = b.setOption('legend', { position: 'none' }).setOption('hAxis', { format: '₡#,##0', textStyle: { color: MUTED, fontSize: 9 } });
-    sh.insertChart(b.build());
+    try { sh.insertChart(b.build()); } catch (err) { Logger.log('Chart skipped: ' + err); }
   });
+}
+
+// Google sometimes retires chart options. Skip any it rejects instead of
+// failing the whole export.
+function tolerant(builder) {
+  const proxy = new Proxy(builder, {
+    get: function (target, key) {
+      const fn = target[key];
+      if (typeof fn !== 'function') return fn;
+      return function () {
+        try {
+          const out = fn.apply(target, arguments);
+          if (out === target) return proxy;
+          return out && typeof out.setOption === 'function' ? tolerant(out) : out;
+        } catch (err) {
+          if (key !== 'setOption') throw err;
+          Logger.log('Option skipped: ' + arguments[0] + ' (' + err + ')');
+          return proxy;
+        }
+      };
+    },
+  });
+  return proxy;
 }
 
 function lastFilled(row) {
