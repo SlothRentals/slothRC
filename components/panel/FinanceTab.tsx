@@ -234,44 +234,46 @@ function Bars({ title, data, color, empty }: { title: string; data: Record<strin
   );
 }
 
-/** Daily cash flow: income (green) and expense (red) bars, cash balance line. */
+/** Daily cash flow: cash balance line on top and daily income/expense bars below, each with its own scale. */
 function FlowChart({ s }: { s: MonthSummary }) {
   const W = 640;
-  const H = 200;
-  const pad = { l: 8, r: 8, t: 10, b: 22 };
-  const vals = s.daily.flatMap((d) => [d.income, d.expenses, d.balance, 0]);
-  const max = Math.max(...vals);
-  const min = Math.min(...vals);
-  const span = max - min || 1;
-  const y = (v: number) => pad.t + ((max - v) / span) * (H - pad.t - pad.b);
-  const step = (W - pad.l - pad.r) / s.daily.length;
+  const step = W / s.daily.length;
+  const bal = s.daily.map((d) => d.balance);
+  const lo = Math.min(...bal, s.opening);
+  const hi = Math.max(...bal, s.opening);
+  const pad = Math.max(1, (hi - lo) * 0.15);
+  const yB = (v: number) => 8 + ((hi + pad - v) / (hi - lo + 2 * pad)) * 84;
+  const line = s.daily.map((d, i) => `${i ? 'L' : 'M'}${((i + 0.5) * step).toFixed(1)},${yB(d.balance).toFixed(1)}`).join(' ');
+  const dMax = Math.max(1, ...s.daily.flatMap((d) => [d.income, d.expenses]));
+  const yD = (v: number) => 120 + ((dMax - v) / dMax) * 90;
   const bw = Math.max(2, step / 2 - 1.5);
-  const line = s.daily.map((d, i) => `${i ? 'L' : 'M'}${(pad.l + (i + 0.5) * step).toFixed(1)},${y(d.balance).toFixed(1)}`).join(' ');
   return (
     <div className={card}>
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-heading font-semibold text-forest">Flujo de caja del mes</h3>
         <div className="flex gap-3 text-xs text-gray-500">
+          <span className="flex items-center gap-1"><i className="inline-block h-0.5 w-4 bg-forest" />Saldo</span>
           <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm bg-emerald-600" />Ingresos</span>
           <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-500" />Gastos</span>
-          <span className="flex items-center gap-1"><i className="inline-block h-0.5 w-4 bg-forest" />Saldo</span>
         </div>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Flujo de caja diario">
-        <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} stroke="#d6d9d2" />
+      <svg viewBox={`0 0 ${W} 232`} className="h-auto w-full" role="img" aria-label="Flujo de caja diario">
+        <line x1={0} x2={W} y1={100} y2={100} stroke="#eceee9" />
+        <text x={W - 2} y={Math.max(12, yB(s.closing) - 6)} textAnchor="end" fontSize="11" fontWeight="600" fill="#1B4332">{money(s.closing)}</text>
+        <path d={line} fill="none" stroke="#1B4332" strokeWidth={2.4} strokeLinejoin="round" />
+        <line x1={0} x2={W} y1={yD(0)} y2={yD(0)} stroke="#d6d9d2" />
         {s.daily.map((d, i) => {
-          const x = pad.l + i * step;
+          const x = i * step;
           return (
             <g key={d.date}>
               <title>{`${dayLabel(d.date)} · ingresos ${formatCRC(d.income)} · gastos ${formatCRC(d.expenses)} · saldo ${money(d.balance)}`}</title>
-              <rect x={x} y={pad.t} width={step} height={H - pad.t - pad.b} fill="transparent" />
-              {d.income > 0 && <rect x={x + 1} y={y(d.income)} width={bw} height={y(0) - y(d.income)} rx={1.5} fill="#059669" />}
-              {d.expenses > 0 && <rect x={x + 1 + bw} y={y(d.expenses)} width={bw} height={y(0) - y(d.expenses)} rx={1.5} fill="#f43f5e" />}
-              {(i === 0 || (i + 1) % 5 === 0) && <text x={x + step / 2} y={H - 6} textAnchor="middle" fontSize="10" fill="#52796f">{i + 1}</text>}
+              <rect x={x} y={0} width={step} height={232} fill="transparent" />
+              {d.income > 0 && <rect x={x + 1} y={yD(d.income)} width={bw} height={yD(0) - yD(d.income)} rx={1.5} fill="#059669" />}
+              {d.expenses > 0 && <rect x={x + 1 + bw} y={yD(d.expenses)} width={bw} height={yD(0) - yD(d.expenses)} rx={1.5} fill="#f43f5e" />}
+              {(i === 0 || (i + 1) % 5 === 0) && <text x={x + step / 2} y={228} textAnchor="middle" fontSize="10" fill="#52796f">{i + 1}</text>}
             </g>
           );
         })}
-        <path d={line} fill="none" stroke="#1B4332" strokeWidth={2.2} strokeLinejoin="round" />
       </svg>
     </div>
   );

@@ -147,62 +147,83 @@ export async function buildFinancePdf(kind: FinancePdfKind, month: MonthSummary 
   };
 
   // Daily cash flow: income/expense bars and the running balance line
+  // Daily cash flow in two stacked panels with their own scales, so big
+  // balances don't flatten the daily bars: cash balance line on top, then
+  // income (green) and expense (red) bars per day.
   const flowChart = () => {
     heading('Flujo de caja del mes');
-    ensure(170);
-    const h = 130;
-    const x0 = M + 46;
+    ensure(230);
+    const x0 = M + 50;
     const w = W - M - x0;
-    const top = y + 4;
-    const vals = s.daily.flatMap((d) => [d.income, d.expenses, d.balance, 0]);
-    const max = Math.max(...vals);
-    const min = Math.min(...vals);
-    const span = max - min || 1;
-    const yOf = (v: number) => top + ((max - v) / span) * h;
-    doc.setDrawColor(225, 225, 220);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(...muted);
-    for (let i = 0; i <= 4; i++) {
-      const v = min + (span * i) / 4;
-      doc.line(x0, yOf(v), x0 + w, yOf(v));
-      doc.text(`${Math.round(v / 1000).toLocaleString('es-CR')}k`, x0 - 4, yOf(v) + 2.5, { align: 'right' });
-    }
     const step = w / s.daily.length;
+    const k = (v: number) => `${Math.round(v / 1000).toLocaleString('es-CR')}k`;
+    const grid = (top: number, h: number, lo: number, hi: number) => {
+      const yOf = (v: number) => top + ((hi - v) / (hi - lo || 1)) * h;
+      doc.setDrawColor(230, 230, 225);
+      doc.setLineWidth(0.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(...muted);
+      for (let i = 0; i <= 2; i++) {
+        const v = lo + ((hi - lo) * i) / 2;
+        doc.line(x0, yOf(v), x0 + w, yOf(v));
+        doc.text(k(v), x0 - 4, yOf(v) + 2.5, { align: 'right' });
+      }
+      return yOf;
+    };
+    const label = (t: string, ty: number, c: RGB) => {
+      doc.setFillColor(...c);
+      doc.rect(M, ty - 6, 7, 7, 'F');
+      doc.setFontSize(8);
+      doc.setTextColor(60, 60, 60);
+      doc.text(t, M + 11, ty);
+    };
+
+    // Balance panel
+    label('Saldo de caja', y + 4, forest);
+    let top = y + 14;
+    const bal = s.daily.map((d) => d.balance);
+    const bMin = Math.min(...bal, s.opening);
+    const bMax = Math.max(...bal, s.opening);
+    const pad = Math.max(1, (bMax - bMin) * 0.15);
+    const yB = grid(top, 70, bMin - pad, bMax + pad);
+    doc.setDrawColor(...forest);
+    doc.setLineWidth(1.6);
+    s.daily.forEach((d, i) => {
+      const prev = i ? s.daily[i - 1].balance : s.opening;
+      doc.line(x0 + (i - 0.5 < 0 ? 0 : i - 0.5) * step, yB(prev), x0 + (i + 0.5) * step, yB(d.balance));
+    });
+    doc.setLineWidth(0.5);
+    doc.setFontSize(7.5);
+    doc.setTextColor(...forest);
+    doc.text(crc(s.closing), x0 + w, yB(s.closing) - 5, { align: 'right' });
+
+    // Daily bars panel
+    top += 96;
+    label('Ingresos', top - 8, green);
+    doc.setFillColor(...rose);
+    doc.rect(M + 60, top - 14, 7, 7, 'F');
+    doc.setTextColor(60, 60, 60);
+    doc.text('Gastos', M + 71, top - 8);
+    top += 2;
+    const dMax = Math.max(1, ...s.daily.flatMap((d) => [d.income, d.expenses]));
+    const yD = grid(top, 80, 0, dMax);
     const bwid = Math.max(1, step / 2 - 1);
     s.daily.forEach((d, i) => {
       const cx = x0 + i * step;
       if (d.income) {
         doc.setFillColor(...green);
-        doc.rect(cx + 1, yOf(d.income), bwid, yOf(0) - yOf(d.income), 'F');
+        doc.rect(cx + 1, yD(d.income), bwid, yD(0) - yD(d.income), 'F');
       }
       if (d.expenses) {
         doc.setFillColor(...rose);
-        doc.rect(cx + 1 + bwid, yOf(d.expenses), bwid, yOf(0) - yOf(d.expenses), 'F');
+        doc.rect(cx + 1 + bwid, yD(d.expenses), bwid, yD(0) - yD(d.expenses), 'F');
       }
-      if ((i + 1) % 5 === 0 || i === 0) doc.text(String(i + 1), cx + step / 2, top + h + 10, { align: 'center' });
+      doc.setFontSize(7);
+      doc.setTextColor(...muted);
+      if ((i + 1) % 5 === 0 || i === 0) doc.text(String(i + 1), cx + step / 2, top + 90, { align: 'center' });
     });
-    doc.setDrawColor(...forest);
-    doc.setLineWidth(1.4);
-    s.daily.forEach((d, i) => {
-      if (!i) return;
-      const p = s.daily[i - 1];
-      doc.line(x0 + (i - 0.5) * step, yOf(p.balance), x0 + (i + 0.5) * step, yOf(d.balance));
-    });
-    doc.setLineWidth(0.5);
-    y = top + h + 22;
-    // legend
-    const legend: [string, RGB][] = [['Ingresos', green], ['Gastos', rose], ['Saldo de caja', forest]];
-    let lx = x0;
-    for (const [l, c] of legend) {
-      doc.setFillColor(...c);
-      doc.rect(lx, y - 6, 8, 8, 'F');
-      doc.setTextColor(60, 60, 60);
-      doc.setFontSize(8);
-      doc.text(l, lx + 12, y + 1);
-      lx += 80;
-    }
-    y += 22;
+    y = top + 108;
   };
 
   // Movements table
