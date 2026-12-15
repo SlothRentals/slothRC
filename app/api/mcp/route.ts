@@ -4,11 +4,12 @@
 // the Authorization header as "Bearer <MCP_SECRET>".
 // Stateless Streamable HTTP: every request is a JSON-RPC POST answered with JSON.
 // Tools: availability, listing and stats (read-only), plus crear_reserva and
-// cancelar_reserva so owners can book trusted customers from Claude, and the
+// confirmar_reserva and cancelar_reserva so owners can book trusted customers
+// from Claude (every write is read back to verify it was saved), and the
 // finance tools (registrar_gasto, registrar_ingreso, resumen_finanzas,
 // eliminar_movimiento, borrar_finanzas).
 import { timingSafeEqual } from 'crypto';
-import { listReservations, saveReservation } from '@/lib/panel/store';
+import { getReservation, listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/panel/fleet';
 import { addDays, overlapDays, rentalDays, todayCR } from '@/lib/panel/dates';
@@ -40,6 +41,29 @@ const crc = (n: number) => `₡${Math.round(n).toLocaleString('es-CR')}`;
 const who = (r: Reservation) => (r.kind === 'bloqueo' ? `bloqueo${r.notes ? ` (${r.notes})` : ''}` : `${r.customer || 'sin nombre'} [${r.status}]`);
 
 const code = (r: Reservation) => r.id.slice(0, 8);
+const nowCR = () => new Date().toLocaleTimeString('es-CR', { timeZone: 'America/Costa_Rica', hour: '2-digit', minute: '2-digit', hour12: false });
+const liveStamp = (today: string) => `🔎 Consultado EN VIVO en el panel: ${today} a las ${nowCR()} (hora de Costa Rica).`;
+const PENDING_ALERT = '⚠️⚠️⚠️ ATENCIÓN: QUEDÓ COMO PENDIENTE, NO ESTÁ CONFIRMADA ⚠️⚠️⚠️';
+
+// Reads the reservation back from the database after saving, so Claude only
+// says "hecho" when the panel really has it.
+async function verifySaved(r: Reservation): Promise<Reservation> {
+  const back = await getReservation(r.id).catch(() => null);
+  if (!back || back.vehicle !== r.vehicle || back.start !== r.start || back.end !== r.end || back.status !== r.status) {
+    throw new Error(
+      `❌❌ NO SE GUARDÓ EN EL PANEL ❌❌ (no se pudo verificar la reserva ${code(r)}). Dile al dueño en grande que NO quedó hecha y que lo intente de nuevo o la cree desde el panel. No digas que está reservada.`,
+    );
+  }
+  return back;
+}
+
+function pendingBlock(rows: Reservation[]): string {
+  const p = rows.filter((r) => r.kind === 'reserva' && r.status === 'pendiente');
+  if (!p.length) return '';
+  return `⚠️⚠️⚠️ ATENCIÓN: HAY RESERVAS PENDIENTES, NO CONFIRMADAS ⚠️⚠️⚠️\n${p.length} reserva${p.length === 1 ? '' : 's'} PENDIENTE${p.length === 1 ? '' : 'S'} (sin confirmar): ${p
+    .map((r) => `[${code(r)}] ${vName(r.vehicle)} ${r.start}→${r.end} ${r.customer || 'sin nombre'}`)
+    .join('; ')}. Avísale al dueño en grande y ofrécele confirmarlas con confirmar_reserva.\n`;
+}
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function editDistance(a: string, b: string): number {
@@ -81,7 +105,7 @@ const TOOLS = [
     name: 'consultar_disponibilidad',
     title: 'Consultar disponibilidad',
     description:
-      'Dice qué vehículos de Sloth Rent a Car están libres u ocupados en una fecha o rango de fechas (retiro y devolución incluidos). Úsalo cuando pregunten "¿está disponible...?". Fechas en formato YYYY-MM-DD; si no dicen el año, usa la próxima vez que llegue esa fecha.',
+      'Dice qué vehículos de Sloth Rent a Car están libres u ocupados en una fecha o rango de fechas (retiro y devolución incluidos), leyendo el panel EN VIVO. OBLIGATORIO: llámalo SIEMPRE que mencionen una fecha o pregunten "¿está disponible...?", "¿qué hay libre...?", o antes de cotizar o reservar, AUNQUE ya lo hayas consultado antes en la conversación (las reservas cambian en cualquier momento). Nunca respondas sobre disponibilidad de memoria ni con datos de un mensaje anterior. Fechas en formato YYYY-MM-DD; si no dicen el año, usa la próxima vez que llegue esa fecha.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -97,7 +121,7 @@ const TOOLS = [
   {
     name: 'listar_reservas',
     title: 'Listar reservas',
-    description: 'Lista las reservas y bloqueos que tocan un rango de fechas, con cliente, vehículo, fechas, lugar de entrega, total, adelanto y estado.',
+    description: 'Lista las reservas y bloqueos que tocan un rango de fechas, con cliente, vehículo, fechas, lugar de entrega, total, adelanto y estado, leyendo el panel EN VIVO. Llámalo de nuevo cada vez que pregunten por reservas; no uses resultados viejos. Si hay reservas PENDIENTES, avísalo en grande.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -127,7 +151,7 @@ const TOOLS = [
     name: 'crear_reserva',
     title: 'Crear reserva',
     description:
-      'Crea una reserva (o un bloqueo de fechas) directamente en el calendario del panel. Úsalo cuando un dueño pida reservar un vehículo para alguien de confianza. No envía correos ni pide documentos. Antes de crear, revisa que el vehículo esté libre; si choca con otra reserva no se crea, salvo que el dueño confirme con forzar=true. Si falta el nombre del cliente, pregúntalo. Al terminar, confirma al dueño el resumen con el código.',
+      'Crea una reserva (o un bloqueo de fechas) directamente en el calendario del panel, CONFIRMADA. Úsalo cuando un dueño pida reservar: si ya tienes vehículo, fechas y nombre del cliente, LLÁMALO DE INMEDIATO, sin pedir confirmación extra. Nunca digas "queda pendiente", "lo dejo anotado" ni "ya está reservada" sin haber llamado esta herramienta y recibido "✅ RESERVACIÓN HECHA". La herramienta revisa la disponibilidad en vivo y vuelve a leer el panel para verificar que quedó guardada. Si choca con otra reserva no se crea, salvo que el dueño confirme con forzar=true. Si falta el nombre del cliente, pregúntalo. NO uses estado "pendiente" salvo que el dueño lo pida con esas palabras. Al terminar, copia al dueño el mensaje de la herramienta tal cual, empezando con el titular en grande.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -142,7 +166,7 @@ const TOOLS = [
         hora_devolucion: { type: 'string', description: 'Opcional: HH:MM' },
         total: { type: 'number', description: 'Opcional: total en colones. Si no lo dicen, se calcula con la tarifa por día × días.' },
         adelanto: { type: 'number', description: 'Opcional: adelanto recibido en colones (por defecto 0)' },
-        estado: { type: 'string', enum: ['confirmada', 'pendiente'], description: 'Por defecto confirmada' },
+        estado: { type: 'string', enum: ['confirmada', 'pendiente'], description: 'Siempre confirmada. "pendiente" SOLO si el dueño dijo explícitamente que la deje pendiente.' },
         tipo: { type: 'string', enum: ['reserva', 'bloqueo'], description: 'bloqueo = taller, uso propio o no disponible. Por defecto reserva.' },
         notas: { type: 'string', description: 'Opcional' },
         forzar: { type: 'boolean', description: 'true solo si el dueño confirmó crearla aunque choque con otra reserva' },
@@ -150,6 +174,17 @@ const TOOLS = [
       required: ['vehiculo', 'desde', 'hasta'],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'confirmar_reserva',
+    title: 'Confirmar reserva pendiente',
+    description: 'Pasa una reserva PENDIENTE a CONFIRMADA en el panel y verifica que quedó guardada. Usa el código que muestra listar_reservas o crear_reserva. Úsalo cuando el dueño diga que confirme una reserva o cuando aparezca una reserva pendiente que el dueño quiere confirmar.',
+    inputSchema: {
+      type: 'object',
+      properties: { codigo: { type: 'string', description: 'Código de la reserva (los primeros 8 caracteres bastan)' } },
+      required: ['codigo'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
     name: 'cancelar_reserva',
@@ -284,7 +319,8 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
         : `✅ ${v.name} (${v.passengers} pas., ${crc(v.pricePerDayCRC)}/día): DISPONIBLE`;
     });
     const free = lines.filter((l) => l.startsWith('✅')).length;
-    return `Hoy es ${today}. Disponibilidad del ${from} al ${to} (retiro y devolución incluidos):\n${free} de ${cars.length} libres.\n${lines.join('\n')}`;
+    const pend = all.filter((r) => cars.some((v) => v.slug === r.vehicle) && overlaps(r, from, to));
+    return `${liveStamp(today)}\nDisponibilidad del ${from} al ${to} (retiro y devolución incluidos):\n${free} de ${cars.length} libres.\n${lines.join('\n')}${pend.some((r) => r.status === 'pendiente') ? `\n${pendingBlock(pend)}` : ''}`;
   }
 
   if (name === 'listar_reservas') {
@@ -296,12 +332,12 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
       .filter((r) => args.incluir_canceladas || active(r))
       .filter((r) => !v || r.vehicle === v.slug)
       .sort((a, b) => a.start.localeCompare(b.start));
-    if (!rows.length) return `No hay reservas entre ${from} y ${to}.`;
-    return `Reservas entre ${from} y ${to} (${rows.length}):\n` + rows
+    if (!rows.length) return `${liveStamp(today)}\nNo hay reservas entre ${from} y ${to}.`;
+    return `${liveStamp(today)}\n${pendingBlock(rows)}Reservas entre ${from} y ${to} (${rows.length}):\n` + rows
       .map((r) =>
         r.kind === 'bloqueo'
           ? `• [${code(r)}] ${r.start}→${r.end} · ${vName(r.vehicle)} · BLOQUEO${r.notes ? ` (${r.notes})` : ''}`
-          : `• [${code(r)}] ${r.start}→${r.end} (${rentalDays(r.start, r.end)} d) · ${vName(r.vehicle)} · ${r.customer || 'sin nombre'}${r.phone ? ` ${r.phone}` : ''} · ${r.status}${r.place ? ` · entrega: ${r.place}` : ''}${r.total ? ` · total ${crc(r.total)}, adelanto ${crc(r.advance || 0)}` : ''}${r.notes ? ` · notas: ${r.notes}` : ''}`,
+          : `• [${code(r)}] ${r.start}→${r.end} (${rentalDays(r.start, r.end)} d) · ${vName(r.vehicle)} · ${r.customer || 'sin nombre'}${r.phone ? ` ${r.phone}` : ''} · ${r.status === 'pendiente' ? '⚠️ PENDIENTE (sin confirmar)' : r.status}${r.place ? ` · entrega: ${r.place}` : ''}${r.total ? ` · total ${crc(r.total)}, adelanto ${crc(r.advance || 0)}` : ''}${r.notes ? ` · notas: ${r.notes}` : ''}`,
       )
       .join('\n');
   }
@@ -333,9 +369,11 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     const kind = args.tipo === 'bloqueo' ? 'bloqueo' : 'reserva';
     const customer = String(args.cliente ?? '').trim().slice(0, 200);
     if (kind === 'reserva' && !customer) throw new Error('Falta el nombre del cliente. Pregúntaselo al dueño.');
-    const hits = all.filter((r) => r.vehicle === v.slug && overlaps(r, from, to));
+    // Re-read the panel right before saving, in case someone booked in the meantime.
+    const fresh = await listReservations();
+    const hits = fresh.filter((r) => r.vehicle === v.slug && overlaps(r, from, to));
     if (hits.length && args.forzar !== true) {
-      return `NO SE CREÓ: el ${v.name} ya está ocupado en esas fechas — ${hits.map((r) => `${who(r)} ${r.start}→${r.end}`).join('; ')}. Pregunta al dueño si quiere otro vehículo, otras fechas, o crearla igual (forzar=true).`;
+      return `❌ NO SE CREÓ LA RESERVA: el ${v.name} ya está ocupado en esas fechas — ${hits.map((r) => `${who(r)} ${r.start}→${r.end}`).join('; ')}. Pregunta al dueño si quiere otro vehículo, otras fechas, o crearla igual (forzar=true).`;
     }
     const days = rentalDays(from, to);
     const total = kind === 'reserva' ? Math.max(0, Number(args.total ?? v.pricePerDayCRC * days) || 0) : 0;
@@ -366,9 +404,29 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     if (args.hora_retiro && TIME.test(String(args.hora_retiro))) (r as Reservation & { pickupTime?: string }).pickupTime = String(args.hora_retiro);
     if (args.hora_devolucion && TIME.test(String(args.hora_devolucion))) (r as Reservation & { returnTime?: string }).returnTime = String(args.hora_devolucion);
     await saveReservation(r);
-    return kind === 'bloqueo'
-      ? `✅ Bloqueo creado [${code(r)}]: ${v.name} del ${from} al ${to}.`
-      : `✅ Reserva creada [${code(r)}] y ${r.status}: ${v.name} para ${customer}, retiro ${from}, devolución ${to} (${days} ${days === 1 ? 'día' : 'días'}). Total ${crc(total)}${advance ? `, adelanto ${crc(advance)}` : ''}.${r.place ? ` Entrega: ${r.place}.` : ''} Ya aparece en el calendario del panel.${hits.length ? ' ⚠️ Se creó aunque choca con otra reserva.' : ''}`;
+    await verifySaved(r);
+    if (kind === 'bloqueo') return `✅ BLOQUEO HECHO Y VERIFICADO EN EL PANEL [${code(r)}]: ${v.name} del ${from} al ${to}.`;
+    const head = r.status === 'pendiente'
+      ? `${PENDING_ALERT}\nLa reserva [${code(r)}] se guardó en el panel pero como PENDIENTE porque así se pidió. Para confirmarla usa confirmar_reserva con el código ${code(r)}.`
+      : `✅✅ RESERVACIÓN HECHA Y CONFIRMADA ✅✅\nVerificada en el panel: ya aparece en el calendario.`;
+    return `${head}\n• Código: ${code(r)}\n• Vehículo: ${v.name}\n• Cliente: ${customer}\n• Retiro: ${from}${r.pickupTime ? ` ${r.pickupTime}` : ''}\n• Devolución: ${to}${r.returnTime ? ` ${r.returnTime}` : ''} (${days} ${days === 1 ? 'día' : 'días'})\n• Total: ${crc(total)}${advance ? ` · Adelanto: ${crc(advance)}` : ''}${r.place ? `\n• Entrega: ${r.place}` : ''}${hits.length ? '\n⚠️ Se creó aunque choca con otra reserva (forzada).' : ''}\nCopia este mensaje al dueño empezando con el titular en grande.`;
+  }
+
+  if (name === 'confirmar_reserva') {
+    const c = String(args.codigo ?? '').trim().replace(/[[\]]/g, '').toLowerCase();
+    if (c.length < 6) throw new Error('El código debe tener al menos 6 caracteres.');
+    const matches = all.filter((r) => r.id.toLowerCase().startsWith(c));
+    if (!matches.length) return `❌ No encontré ninguna reserva con el código ${c}. No se confirmó nada.`;
+    if (matches.length > 1) return `❌ Hay varias reservas con ese código; usa más caracteres. No se confirmó nada.`;
+    const r = matches[0];
+    if (r.status === 'cancelada') return `❌ La reserva [${code(r)}] está CANCELADA; no se puede confirmar. Si la quieren de nuevo, crea una reserva nueva.`;
+    if (r.status === 'confirmada') return `✅ La reserva [${code(r)}] YA ESTABA CONFIRMADA: ${vName(r.vehicle)} · ${r.customer} · ${r.start}→${r.end}.`;
+    r.status = 'confirmada';
+    r.updatedAt = new Date().toISOString();
+    r.notes = [r.notes, 'Confirmada desde Claude'].filter(Boolean).join(' · ').slice(0, 2000);
+    await saveReservation(r);
+    await verifySaved(r);
+    return `✅✅ RESERVACIÓN CONFIRMADA ✅✅\nVerificada en el panel: [${code(r)}] ${vName(r.vehicle)} · ${r.customer} · ${r.start}→${r.end}.`;
   }
 
   if (name === 'cancelar_reserva') {
@@ -383,6 +441,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     r.updatedAt = new Date().toISOString();
     r.notes = [r.notes, 'Cancelada desde Claude'].filter(Boolean).join(' · ');
     await saveReservation(r);
+    await verifySaved(r);
     return `✅ Reserva [${code(r)}] cancelada: ${vName(r.vehicle)} · ${r.customer || 'bloqueo'} · ${r.start}→${r.end}. Las fechas quedaron libres.`;
   }
 
@@ -506,13 +565,15 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     const free = fleet.filter((v) => !busy.includes(v));
     const pick = all.filter((r) => r.kind === 'reserva' && active(r) && r.start >= today && r.start <= week).sort((a, b) => a.start.localeCompare(b.start));
     const ret = all.filter((r) => r.kind === 'reserva' && active(r) && r.end >= today && r.end <= week).sort((a, b) => a.end.localeCompare(b.end));
+    const upcoming = all.filter((r) => active(r) && r.end >= today);
     return [
-      `Hoy es ${today} (Costa Rica).`,
+      liveStamp(today),
+      pendingBlock(upcoming).trim(),
       `Disponibles hoy: ${free.map((v) => v.name).join(', ') || 'ninguno'}`,
       `Ocupados hoy: ${busy.map((v) => v.name).join(', ') || 'ninguno'}`,
       `Entregas próximos 7 días: ${pick.map((r) => `${r.start} ${vName(r.vehicle)} – ${r.customer}`).join('; ') || 'ninguna'}`,
       `Devoluciones próximos 7 días: ${ret.map((r) => `${r.end} ${vName(r.vehicle)} – ${r.customer}`).join('; ') || 'ninguna'}`,
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
 
   throw new Error(`Herramienta desconocida: ${name}`);
@@ -535,7 +596,17 @@ async function handle(msg: RpcRequest) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
         instructions:
-          'Datos en vivo de Sloth Rent a Car (alquiler de autos en Turrialba, Costa Rica). Usa estas herramientas para responder sobre disponibilidad, reservas, entregas e ingresos, y para crear o cancelar reservas cuando un dueño lo pida. También lleva las finanzas: registrar gastos e ingresos de los socios (Manuel, Carlos, Diego, MDC Capital) y dar el resumen del mes. Responde en español, corto y claro, empezando con "Sí" o "No" cuando pregunten por disponibilidad. Antes de crear una reserva, confirma vehículo, fechas y nombre del cliente si hay alguna duda.',
+          [
+            'Datos en vivo de Sloth Rent a Car (alquiler de autos en Turrialba, Costa Rica). Usa estas herramientas para responder sobre disponibilidad, reservas, entregas e ingresos, para crear, confirmar o cancelar reservas cuando un dueño lo pida, y para las finanzas de los socios (Manuel, Carlos, Diego, MDC Capital).',
+            'REGLAS OBLIGATORIAS:',
+            '1) Cada vez que el dueño mencione una fecha o pregunte por disponibilidad, llama a consultar_disponibilidad EN ESE MOMENTO, aunque ya lo hayas hecho antes en la conversación. Nunca respondas de memoria ni con resultados anteriores. Empieza la respuesta con "Sí" o "No".',
+            '2) Cuando pidan reservar y ya tengas vehículo, fechas y nombre del cliente, llama a crear_reserva de inmediato. No la dejes "pendiente", "anotada" ni "por confirmar", y no esperes otra confirmación.',
+            '3) Solo di que la reserva está hecha si crear_reserva respondió "✅✅ RESERVACIÓN HECHA Y CONFIRMADA ✅✅". En ese caso empieza tu respuesta con ese titular en grande (# ✅ RESERVACIÓN HECHA) y el resumen con el código.',
+            '4) Si una herramienta responde con ❌ o con error, di en grande que NO quedó hecha y por qué. Nunca inventes una reserva ni un código.',
+            '5) Si algo queda PENDIENTE (porque el dueño lo pidió o porque falta un dato), dilo en grande al inicio: "# ⚠️ QUEDÓ PENDIENTE, NO ESTÁ CONFIRMADA", explica qué falta y ofrece confirmarla con confirmar_reserva.',
+            '6) Si listar_reservas, hoy o consultar_disponibilidad muestran reservas pendientes, avísalo en grande.',
+            'Responde en español, corto y claro.',
+          ].join('\n'),
       });
     }
     case 'ping':
