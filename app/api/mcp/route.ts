@@ -5,8 +5,9 @@
 // Stateless Streamable HTTP: every request is a JSON-RPC POST answered with JSON.
 // Tools: availability, listing and stats (read-only), plus crear_reserva and
 // confirmar_reserva and cancelar_reserva so owners can book trusted customers
-// from Claude (every write is read back to verify it was saved), and the
-// finance tools (registrar_gasto, registrar_ingreso, resumen_finanzas,
+// from Claude (every write is read back to verify it was saved),
+// enviar_correo_reserva (same guest email the panel sends; crear_reserva sends
+// it automatically when a correo is given), and the finance tools (registrar_gasto, registrar_ingreso, resumen_finanzas,
 // eliminar_movimiento, borrar_finanzas).
 import { timingSafeEqual } from 'crypto';
 import { getReservation, listReservations, saveReservation } from '@/lib/panel/store';
@@ -16,6 +17,8 @@ import { addDays, overlapDays, rentalDays, todayCR } from '@/lib/panel/dates';
 import { PARTNERS, PAY_METHODS, monthLabel, monthOf, monthSummary, periodLabel, periodSummary, resolveCategory, resolvePartner, type FinanceEntry } from '@/lib/panel/finance';
 import { deleteCloses, deleteEntries, getSettings, listCloses, listEntries, saveEntries, saveSettings } from '@/lib/panel/financeStore';
 import { ledgerTab, closesTab, pushTabs, sheetsConfigured } from '@/lib/panel/sheets';
+import { emailConfigured, reservationEmail, sendEmail } from '@/lib/panel/email';
+import { formUrl, newFormToken } from '@/lib/panel/registro';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,6 +59,40 @@ async function verifySaved(r: Reservation): Promise<Reservation> {
   }
   return back;
 }
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+// Sends the guest the same reservation email the panel sends (same template,
+// same Resend account, EMAIL_BCC copy included). Never throws: the booking is
+// already saved, so a mail problem is reported as a line for the owner.
+async function sendGuestEmail(r: Reservation, withForm: boolean): Promise<string> {
+  if (r.kind !== 'reserva' || r.status === 'cancelada') return '📧 No se envió correo (no es una reserva activa).';
+  if (!EMAIL.test(r.email)) return `⚠️ No se envió el correo: "${r.email}" no parece un correo válido.`;
+  if (!emailConfigured()) return '⚠️ No se envió el correo: el envío de correos no está configurado en el panel (faltan RESEND_API_KEY y EMAIL_FROM en Vercel).';
+  try {
+    if (withForm && !r.formToken && !r.checkin) {
+      r.formToken = newFormToken();
+      await saveReservation(r);
+    }
+    const link = withForm && r.formToken && !r.checkin ? formUrl(r.formToken) : undefined;
+    const { subject, html } = reservationEmail(r, link);
+    await sendEmail({ to: r.email, subject, html });
+    if (link) {
+      r.formSentAt = new Date().toISOString();
+      await saveReservation(r).catch(() => {});
+    }
+    return `📧 Correo de reserva enviado a ${r.email} (${r.lang === 'en' ? 'en inglés' : 'en español'}${link ? ', con el enlace del formulario de registro' : ''}).`;
+  } catch (e) {
+    return `⚠️ La reserva sí quedó guardada, pero NO se pudo enviar el correo a ${r.email}: ${e instanceof Error ? e.message : 'error desconocido'}. Se puede reenviar con enviar_correo_reserva o desde el panel.`;
+  }
+}
+
+const langOf = (v: unknown): 'es' | 'en' | undefined => {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (['en', 'ingles', 'inglés', 'english'].includes(s)) return 'en';
+  if (['es', 'espanol', 'español', 'spanish'].includes(s)) return 'es';
+  return undefined;
+};
 
 function pendingBlock(rows: Reservation[]): string {
   const p = rows.filter((r) => r.kind === 'reserva' && r.status === 'pendiente');
@@ -160,7 +197,10 @@ const TOOLS = [
         hasta: { type: 'string', description: 'Día de devolución, YYYY-MM-DD' },
         cliente: { type: 'string', description: 'Nombre del cliente (obligatorio para reservas)' },
         telefono: { type: 'string', description: 'Opcional: teléfono o WhatsApp' },
-        correo: { type: 'string', description: 'Opcional: correo del cliente' },
+        correo: { type: 'string', description: 'Opcional: correo del cliente. Si se da, al crear la reserva se le envía automáticamente el correo de reserva (el mismo que manda el panel).' },
+        idioma: { type: 'string', enum: ['es', 'en'], description: 'Idioma del correo al cliente: es (por defecto) o en. Usa en si el cliente escribe en inglés o el dueño lo pide.' },
+        enviar_correo: { type: 'boolean', description: 'Por defecto true: si hay correo, se envía. false solo si el dueño dice que no le mande correo.' },
+        incluir_formulario: { type: 'boolean', description: 'Opcional, por defecto false: incluir en el correo el enlace del formulario de registro (documentos). Solo si el dueño lo pide.' },
         lugar: { type: 'string', description: 'Opcional: lugar de entrega (por defecto Turrialba)' },
         hora_retiro: { type: 'string', description: 'Opcional: HH:MM' },
         hora_devolucion: { type: 'string', description: 'Opcional: HH:MM' },
@@ -172,6 +212,22 @@ const TOOLS = [
         forzar: { type: 'boolean', description: 'true solo si el dueño confirmó crearla aunque choque con otra reserva' },
       },
       required: ['vehiculo', 'desde', 'hasta'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'enviar_correo_reserva',
+    title: 'Enviar correo de reserva al cliente',
+    description: 'Envía (o reenvía) al cliente el correo de reserva del panel para una reserva que ya existe, usando su código. Si das un correo, se guarda en la reserva y se envía ahí. Úsalo cuando el dueño dé el correo de un cliente después de reservar, o pida reenviar el correo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        codigo: { type: 'string', description: 'Código de la reserva (los primeros 8 caracteres bastan)' },
+        correo: { type: 'string', description: 'Opcional: correo del cliente (si no, usa el que ya tiene la reserva)' },
+        idioma: { type: 'string', enum: ['es', 'en'], description: 'Opcional: idioma del correo (es o en). Si no, usa el de la reserva.' },
+        incluir_formulario: { type: 'boolean', description: 'Opcional, por defecto false: incluir el enlace del formulario de registro' },
+      },
+      required: ['codigo'],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   },
@@ -390,6 +446,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
       status: kind === 'bloqueo' ? 'confirmada' : args.estado === 'pendiente' ? 'pendiente' : 'confirmada',
       start: from,
       end: to,
+      lang: langOf(args.idioma) ?? 'es',
       customer: kind === 'reserva' ? customer : '',
       phone: String(args.telefono ?? '').slice(0, 50),
       email: String(args.correo ?? '').trim().slice(0, 200),
@@ -406,10 +463,38 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     await saveReservation(r);
     await verifySaved(r);
     if (kind === 'bloqueo') return `✅ BLOQUEO HECHO Y VERIFICADO EN EL PANEL [${code(r)}]: ${v.name} del ${from} al ${to}.`;
+    const mail = r.email
+      ? args.enviar_correo === false
+        ? '📧 No se envió correo (el dueño pidió no enviarlo).'
+        : await sendGuestEmail(r, args.incluir_formulario === true)
+      : '📧 Sin correo del cliente: no se envió correo. Si el dueño lo da después, usa enviar_correo_reserva con el código.';
     const head = r.status === 'pendiente'
       ? `${PENDING_ALERT}\nLa reserva [${code(r)}] se guardó en el panel pero como PENDIENTE porque así se pidió. Para confirmarla usa confirmar_reserva con el código ${code(r)}.`
       : `✅✅ RESERVACIÓN HECHA Y CONFIRMADA ✅✅\nVerificada en el panel: ya aparece en el calendario.`;
-    return `${head}\n• Código: ${code(r)}\n• Vehículo: ${v.name}\n• Cliente: ${customer}\n• Retiro: ${from}${r.pickupTime ? ` ${r.pickupTime}` : ''}\n• Devolución: ${to}${r.returnTime ? ` ${r.returnTime}` : ''} (${days} ${days === 1 ? 'día' : 'días'})\n• Total: ${crc(total)}${advance ? ` · Adelanto: ${crc(advance)}` : ''}${r.place ? `\n• Entrega: ${r.place}` : ''}${hits.length ? '\n⚠️ Se creó aunque choca con otra reserva (forzada).' : ''}\nCopia este mensaje al dueño empezando con el titular en grande.`;
+    return `${head}\n• Código: ${code(r)}\n• Vehículo: ${v.name}\n• Cliente: ${customer}\n• Retiro: ${from}${r.pickupTime ? ` ${r.pickupTime}` : ''}\n• Devolución: ${to}${r.returnTime ? ` ${r.returnTime}` : ''} (${days} ${days === 1 ? 'día' : 'días'})\n• Total: ${crc(total)}${advance ? ` · Adelanto: ${crc(advance)}` : ''}${r.place ? `\n• Entrega: ${r.place}` : ''}${hits.length ? '\n⚠️ Se creó aunque choca con otra reserva (forzada).' : ''}\n${mail}\nCopia este mensaje al dueño empezando con el titular en grande.`;
+  }
+
+  if (name === 'enviar_correo_reserva') {
+    const c = String(args.codigo ?? '').trim().replace(/[[\]]/g, '').toLowerCase();
+    if (c.length < 6) throw new Error('El código debe tener al menos 6 caracteres.');
+    const matches = all.filter((r) => r.id.toLowerCase().startsWith(c));
+    if (!matches.length) return `❌ No encontré ninguna reserva con el código ${c}. No se envió nada.`;
+    if (matches.length > 1) return `❌ Hay varias reservas con ese código; usa más caracteres. No se envió nada.`;
+    const r = matches[0];
+    if (r.kind !== 'reserva' || r.status === 'cancelada') return `❌ La reserva [${code(r)}] es un bloqueo o está cancelada; no se envió correo.`;
+    const email = String(args.correo ?? '').trim().slice(0, 200);
+    const lang = langOf(args.idioma);
+    if (email && !EMAIL.test(email)) return `❌ "${email}" no parece un correo válido. No se envió nada.`;
+    if (!email && !r.email) return `❌ La reserva [${code(r)}] no tiene correo. Pídele al dueño el correo del cliente.`;
+    if ((email && email !== r.email) || (lang && lang !== r.lang)) {
+      if (email) r.email = email;
+      if (lang) r.lang = lang;
+      r.updatedAt = new Date().toISOString();
+      await saveReservation(r);
+      await verifySaved(r);
+    }
+    const mail = await sendGuestEmail(r, args.incluir_formulario === true);
+    return `[${code(r)}] ${vName(r.vehicle)} · ${r.customer} · ${r.start}→${r.end}\n${mail}`;
   }
 
   if (name === 'confirmar_reserva') {
@@ -605,6 +690,7 @@ async function handle(msg: RpcRequest) {
             '4) Si una herramienta responde con ❌ o con error, di en grande que NO quedó hecha y por qué. Nunca inventes una reserva ni un código.',
             '5) Si algo queda PENDIENTE (porque el dueño lo pidió o porque falta un dato), dilo en grande al inicio: "# ⚠️ QUEDÓ PENDIENTE, NO ESTÁ CONFIRMADA", explica qué falta y ofrece confirmarla con confirmar_reserva.',
             '6) Si listar_reservas, hoy o consultar_disponibilidad muestran reservas pendientes, avísalo en grande.',
+            '7) Si el dueño da el correo del cliente, pásalo en crear_reserva (campo correo): el correo de reserva se envía solo. Si lo da después de reservar, usa enviar_correo_reserva con el código. Di siempre si el correo se envió o no (copia la línea 📧 o ⚠️ de la herramienta).',
             'Responde en español, corto y claro.',
           ].join('\n'),
       });
