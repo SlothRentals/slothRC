@@ -21,7 +21,13 @@
     "vehicleLabel": "Vehículo",
     "vehicleAny": "Cualquier vehículo",
     "searchCta": "Reservar vehículo",
-    "cta": "Ver nuestra flota"
+    "cta": "Ver nuestra flota",
+    "checking": "Revisando disponibilidad...",
+    "free": "Disponible en esas fechas",
+    "freeCount": "{n, plural, one {# vehículo disponible} other {# vehículos disponibles}} en esas fechas",
+    "taken": "Ese vehículo no está disponible en esas fechas. {n, plural, one {Hay # más disponible} other {Hay # más disponibles}}: elige otro.",
+    "noneFree": "No tenemos vehículos disponibles en esas fechas. Prueba con otras.",
+    "notAvailable": "No disponible"
   },
   "trust": {
     "title": "¿Por qué elegirnos?",
@@ -284,7 +290,16 @@
     "toQuote": "a cotizar",
     "requirementsTitle": "Requisitos para rentar",
     "requirementsConfirm": "Confirmo que cumplo los requisitos",
-    "requirementsError": "Confirma que cumples los requisitos para continuar"
+    "requirementsError": "Confirma que cumples los requisitos para continuar",
+    "notAvailable": "No disponible",
+    "checkingAvailability": "Revisando disponibilidad...",
+    "vehicleFree": "Disponible en esas fechas",
+    "vehicleTaken": "El {vehicle} no está disponible en esas fechas.",
+    "freeInstead": "Sí tenemos disponibles:",
+    "noneFree": "No tenemos vehículos disponibles en esas fechas. Prueba con otras.",
+    "badDates": "Esas fechas no son válidas. Elige una fecha de entrega a partir de hoy.",
+    "availabilityError": "No pudimos revisar la disponibilidad. Intenta de nuevo en un momento.",
+    "retry": "Intentar de nuevo"
   },
   "vehicle": {
     "back": "← Volver a la flota",

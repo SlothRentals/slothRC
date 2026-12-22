@@ -46,6 +46,12 @@ El tipo de cambio se obtiene de la API de Hacienda a través de `app/api/exchang
 
 ---
 
+## Disponibilidad en la página
+
+La página pública consulta `/api/availability?from=AAAA-MM-DD&to=AAAA-MM-DD`, que lee las reservas del panel en el momento y responde solo qué modelos están libres (sin datos de clientes). Cuentan como ocupados los días de entrega y devolución, las reservas pendientes y los bloqueos, igual que en el panel. El formulario de reserva no deja continuar ni enviar el WhatsApp si el vehículo no está libre.
+
+---
+
 ## Panel privado (`/panel`)
 
 Panel solo para los dueños en `https://slothrentacar.com/panel`, protegido con contraseña: se entra en `/panel/login`, y la opción "Recordarme en este dispositivo" mantiene la sesión 90 días (cookie firmada; cambiar `PANEL_PASSWORD` cierra todas las sesiones). Basic Auth sigue funcionando como respaldo. No cambia nada de la página pública.

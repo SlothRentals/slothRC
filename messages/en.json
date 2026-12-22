@@ -21,7 +21,13 @@
     "vehicleLabel": "Vehicle",
     "vehicleAny": "Any vehicle",
     "searchCta": "Book a vehicle",
-    "cta": "See our fleet"
+    "cta": "See our fleet",
+    "checking": "Checking availability...",
+    "free": "Available on those dates",
+    "freeCount": "{n, plural, one {# vehicle available} other {# vehicles available}} on those dates",
+    "taken": "That vehicle is not available on those dates. {n, plural, one {# other is} other {# others are}} available: please choose another.",
+    "noneFree": "We have no vehicles available on those dates. Please try other dates.",
+    "notAvailable": "Not available"
   },
   "trust": {
     "title": "Why choose us?",
@@ -284,7 +290,16 @@
     "toQuote": "quoted separately",
     "requirementsTitle": "Rental requirements",
     "requirementsConfirm": "I confirm I meet the requirements",
-    "requirementsError": "Please confirm you meet the requirements to continue"
+    "requirementsError": "Please confirm you meet the requirements to continue",
+    "notAvailable": "Not available",
+    "checkingAvailability": "Checking availability...",
+    "vehicleFree": "Available on those dates",
+    "vehicleTaken": "The {vehicle} is not available on those dates.",
+    "freeInstead": "These are available:",
+    "noneFree": "We have no vehicles available on those dates. Please try other dates.",
+    "badDates": "Those dates are not valid. Choose a pickup date from today onwards.",
+    "availabilityError": "We could not check availability. Please try again in a moment.",
+    "retry": "Try again"
   },
   "vehicle": {
     "back": "← Back to fleet",
