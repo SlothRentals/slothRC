@@ -8,6 +8,7 @@ import { formatUSD, formatCRC, crcToUsd, usdToCrc, getExchangeRate, buildWhatsAp
 import { transportRules, rentalRequirements } from '@/lib/transport';
 import { crLocalNowPlusHours, formatCrLocalEs, meetsMinNotice } from '@/lib/costaRicaTime';
 import { useCurrencyRate } from '@/lib/useCurrencyRate';
+import { useAvailability } from '@/lib/useAvailability';
 import InfoTip from './InfoTip';
 
 export const COUNTRY_CODES = [
@@ -246,6 +247,23 @@ export default function ReservationModal({
     (v) => !(v.note === 'availability-limited' && !isSantaFeAvailable())
   );
 
+  const { availability, check } = useAvailability(booking.pickupDate, booking.returnDate, open);
+  const [checking, setChecking] = useState(false);
+  const freeSlugs = availability.status === 'ok' ? availability.free : null;
+  const freeVehicles = availableVehicles.filter((v) => freeSlugs?.includes(v.slug));
+  const vehicleTaken = !!freeSlugs && !!booking.vehicleSlug && !freeSlugs.includes(booking.vehicleSlug);
+  const blocked =
+    vehicleTaken || (!!freeSlugs && freeVehicles.length === 0) ||
+    availability.status === 'bad_dates' || availability.status === 'error';
+
+  /** Asks the panel again right now: true only if the chosen vehicle is still free. */
+  async function confirmFree(): Promise<boolean> {
+    setChecking(true);
+    const result = await check();
+    setChecking(false);
+    return result.status === 'ok' && result.free.includes(booking.vehicleSlug);
+  }
+
   const today = new Date().toISOString().split('T')[0];
   const minReturn = booking.pickupDate
     ? new Date(new Date(booking.pickupDate).getTime() + 86400000).toISOString().split('T')[0]
@@ -288,16 +306,26 @@ export default function ReservationModal({
     return Object.keys(e).length === 0;
   }
 
-  function handleNext() {
-    if (!validateStep1()) return;
+  async function handleNext() {
+    if (checking || !validateStep1() || !(await confirmFree())) return;
     setStep(2);
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function handleSend() {
-    if (!validateStep2()) return;
-    const msg = buildMessage(booking, contact, currency, price.rate, locale === 'en');
-    window.open(buildWhatsAppUrl(msg), '_blank', 'noopener,noreferrer');
+  async function handleSend() {
+    if (checking || !validateStep2()) return;
+    const url = buildWhatsAppUrl(buildMessage(booking, contact, currency, price.rate, locale === 'en'));
+    // Opened before the check: browsers block windows opened after waiting.
+    const win = window.open('', '_blank');
+    if (win) win.opener = null;
+    if (!(await confirmFree())) {
+      win?.close();
+      setStep(1);
+      scrollRef.current?.scrollTo({ top: 0 });
+      return;
+    }
+    if (win) win.location.href = url;
+    else window.location.assign(url);
     onClose();
   }
 
@@ -372,8 +400,10 @@ export default function ReservationModal({
                     >
                       <option value="">{t('selectVehicle')}</option>
                       {availableVehicles.map((v) => (
-                        <option key={v.slug} value={v.slug}>
-                          {v.name} {v.year} — {fmt(v.pricePerDayCRC, currency, price.rate)}/día
+                        <option key={v.slug} value={v.slug} disabled={!!freeSlugs && !freeSlugs.includes(v.slug)}>
+                          {v.name} {v.year} — {freeSlugs && !freeSlugs.includes(v.slug)
+                            ? t('notAvailable')
+                            : `${fmt(v.pricePerDayCRC, currency, price.rate)}/día`}
                         </option>
                       ))}
                     </select>
@@ -409,6 +439,55 @@ export default function ReservationModal({
                       />
                       {errors.returnDate && <p className="text-red-500 text-xs mt-1">{errors.returnDate}</p>}
                     </div>
+                  </div>
+
+                  <div aria-live="polite" className="empty:hidden">
+                    {availability.status === 'loading' && (
+                      <p className="text-sm text-forest-muted">{t('checkingAvailability')}</p>
+                    )}
+                    {freeSlugs && !blocked && booking.vehicleSlug && (
+                      <p className="text-sm font-semibold text-forest">{t('vehicleFree')}</p>
+                    )}
+                    {blocked && (
+                      <div className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-forest-dark">
+                        <p className="font-semibold">
+                          {availability.status === 'bad_dates'
+                            ? t('badDates')
+                            : availability.status === 'error'
+                              ? t('availabilityError')
+                              : freeVehicles.length === 0
+                                ? t('noneFree')
+                                : t('vehicleTaken', { vehicle: price.vehicle?.name ?? '' })}
+                        </p>
+                        {availability.status === 'error' && (
+                          <button
+                            type="button"
+                            onClick={confirmFree}
+                            disabled={checking}
+                            className="mt-3 rounded-full bg-forest px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                          >
+                            {checking ? t('checkingAvailability') : t('retry')}
+                          </button>
+                        )}
+                        {vehicleTaken && freeVehicles.length > 0 && (
+                          <>
+                            <p className="mt-2 text-forest-muted">{t('freeInstead')}</p>
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {freeVehicles.map((v) => (
+                                <button
+                                  key={v.slug}
+                                  type="button"
+                                  onClick={() => setBooking({ ...booking, vehicleSlug: v.slug })}
+                                  className="rounded-full border border-forest bg-white px-3 py-2 text-xs font-semibold text-forest transition-colors hover:bg-forest hover:text-white"
+                                >
+                                  {v.name}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="rounded-2xl border border-sand-dark p-4 space-y-3">
@@ -612,7 +691,7 @@ export default function ReservationModal({
                     />
                   </div>
 
-                  {price.vehicle && price.days > 0 && (
+                  {price.vehicle && price.days > 0 && !blocked && (
                     <motion.div
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -795,9 +874,12 @@ export default function ReservationModal({
             )}
             <button
               onClick={step === 1 ? handleNext : handleSend}
-              className="flex-1 bg-amber hover:bg-amber-dark text-forest-dark font-semibold py-3 rounded-xl text-sm transition-all duration-200 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2"
+              disabled={checking || (step === 1 && (blocked || availability.status === 'loading'))}
+              className="flex-1 bg-amber hover:bg-amber-dark text-forest-dark font-semibold py-3 rounded-xl text-sm transition-all duration-200 hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 disabled:bg-sand disabled:text-forest-muted disabled:hover:scale-100 disabled:cursor-not-allowed"
             >
-              {step === 1 ? (
+              {checking ? (
+                t('checkingAvailability')
+              ) : step === 1 ? (
                 t('next')
               ) : (
                 <>
