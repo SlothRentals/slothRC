@@ -19,6 +19,8 @@ export interface QuoteInput {
   more?: { vehicle: QuoteVehicle; pricePerDay: number }[];
   /** The vehicles are alternatives to choose from: each has its own total and nothing is added up. */
   options?: boolean;
+  /** Leaves the 50% advance out of the PDF. */
+  hideAdvance?: boolean;
   start: string;
   end: string;
   startNote?: string; // e.g. "6:00 a.m."
@@ -313,12 +315,14 @@ export async function buildQuotePdf(q: QuoteInput) {
   doc.roundedRect(M, y, CW, TH, 10, 10, 'F');
   const pct = (es: string, en: string) => (lang === 'bi' ? `${es} / ${en}` : tr(es, en));
   const xr = W - M - 20;
+  const coverage = () =>
+    text(q.zeroDeductible ? pct('Con deducible cero', 'With zero deductible') : pct('Sin deducible cero', 'Without zero deductible'), xr, y + 41, 'semibold', 11, white, 'right');
   if (q.options) {
     const cheapest = Math.min(...vehicles.map((v) => v.pricePerDay));
     text(pct(`Desde, por ${q.days} días`, `From, for ${q.days} days`), M + 20, y + 23, 'regular', 9.5, lime);
     text(money(optionTotal(cheapest)), M + 20, y + 48, 'semibold', 23, white);
     text(pct('Usted elige el vehículo', 'You choose the vehicle'), xr, y + 23, 'regular', 8.5, lime, 'right');
-    text(q.zeroDeductible ? pct('Con deducible cero', 'With zero deductible') : pct('Sin deducible cero', 'Without zero deductible'), xr, y + 41, 'semibold', 11, white, 'right');
+    coverage();
   } else {
     text('Total', M + 20, y + 23, 'regular', 9.5, lime);
     text(money(t), M + 20, y + 48, 'semibold', 23, white);
@@ -326,8 +330,11 @@ export async function buildQuotePdf(q: QuoteInput) {
       const w = doc.getTextWidth(crc(t.total));
       text(`≈ $${thousands(t.total / q.rate)} USD`, M + 20 + w + 10, y + 48, 'regular', 10, lime);
     }
-    text(pct('Adelanto del 50%, tras la revisión', '50% advance, after review'), xr, y + 23, 'regular', 8.5, lime, 'right');
-    text(crc(t.advance), xr, y + 41, 'semibold', 13, white, 'right');
+    if (q.hideAdvance) coverage();
+    else {
+      text(pct('Adelanto del 50%, tras la revisión', '50% advance, after review'), xr, y + 23, 'regular', 8.5, lime, 'right');
+      text(crc(t.advance), xr, y + 41, 'semibold', 13, white, 'right');
+    }
   }
   text(pct(`Válida ${q.validDays} días`, `Valid for ${q.validDays} days`), xr, y + 55, 'regular', 8, lime, 'right');
   y += TH + 23;
