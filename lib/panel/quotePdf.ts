@@ -43,7 +43,7 @@ export function quoteTotals(q: QuoteInput) {
   const vehicles = quoteVehicles(q);
   const rental = vehicles.reduce((sum, v) => sum + v.pricePerDay * q.days, 0);
   const zdUSD = q.zeroDeductible ? q.zeroDeductibleUSDPerDay * q.days * vehicles.length : 0;
-  const zdCRC = q.zeroDeductible && q.rate ? Math.round(zdUSD * q.rate) : 0;
+  const zdCRC = q.zeroDeductible && q.rate ? Math.round(q.zeroDeductibleUSDPerDay * q.rate) * q.days * vehicles.length : 0;
   const total = Math.max(0, rental + zdCRC + q.deliveryFee - q.discount);
   return { rental, zdUSD, zdCRC, total, advance: Math.round(total / 2), pendingUSD: q.zeroDeductible && !q.rate ? zdUSD : 0 };
 }
@@ -290,17 +290,17 @@ export async function buildQuotePdf(q: QuoteInput) {
   // In an options quote, delivery, discount and zero deductible belong to every option.
   const optionTotal = (pricePerDay: number) => quoteTotals({ ...q, pricePerDay, more: [], options: false });
   const money = (o: ReturnType<typeof quoteTotals>) => crc(o.total) + (o.pendingUSD ? ` + $${o.pendingUSD}` : '');
-  const perDay = (price: number) => crc(price) + (q.options && q.zeroDeductible ? ` + $${q.zeroDeductibleUSDPerDay}` : '');
+  const perDay = (price: number) => crc(price) + (q.options && q.zeroDeductible ? ` + ${q.rate ? crc(q.zeroDeductibleUSDPerDay * q.rate) : `$${q.zeroDeductibleUSDPerDay}`}` : '');
   vehicles.forEach(({ vehicle: v, pricePerDay }) =>
     item(`Alquiler ${v.name}`, `${v.name} rental`, String(q.days), perDay(pricePerDay), q.options ? money(optionTotal(pricePerDay)) : crc(pricePerDay * q.days)),
   );
   if (q.zeroDeductible && !q.options) {
     const n = vehicles.length;
     item(
-      `Deducible cero${n > 1 ? ` (${n} vehículos)` : ''}`,
-      `Zero deductible${n > 1 ? ` (${n} vehicles)` : ''}`,
+      `Deducible cero ($${q.zeroDeductibleUSDPerDay} por día)${n > 1 ? ` (${n} vehículos)` : ''}`,
+      `Zero deductible ($${q.zeroDeductibleUSDPerDay} per day)${n > 1 ? ` (${n} vehicles)` : ''}`,
       String(q.days),
-      `$${q.zeroDeductibleUSDPerDay * n}`,
+      q.rate ? crc(Math.round(q.zeroDeductibleUSDPerDay * q.rate) * n) : `$${q.zeroDeductibleUSDPerDay * n}`,
       q.rate ? crc(t.zdCRC) : `$${t.zdUSD}`,
     );
   }
@@ -328,7 +328,7 @@ export async function buildQuotePdf(q: QuoteInput) {
     text(money(t), M + 20, y + 48, 'semibold', 23, white);
     if (q.rate) {
       const w = doc.getTextWidth(crc(t.total));
-      text(`≈ $${thousands(t.total / q.rate)} USD`, M + 20 + w + 10, y + 48, 'regular', 10, lime);
+      text(`≈ $${thousands(t.total / q.rate)} (${tr('TC', 'rate')} ${q.rate.toFixed(2).replace('.', ',')})`, M + 20 + w + 10, y + 48, 'regular', 10, lime);
     }
     if (q.hideAdvance) coverage();
     else {
