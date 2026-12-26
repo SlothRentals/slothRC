@@ -1,6 +1,10 @@
-// Builds a branded, bilingual quote PDF in the browser with jsPDF.
-// Note: jsPDF's built-in fonts can't draw "₡", so amounts use "CRC".
+// Builds the branded quote PDF in the browser with jsPDF.
+// Fonts (with the "₡" glyph) and photos are served from /public, so the PDF
+// stays small enough to email and works under the site's CSP.
+import type { jsPDF as JsPDF } from 'jspdf';
 import type { Vehicle } from '@/lib/fleet';
+
+type QuoteVehicle = Vehicle & { twinOf?: string };
 
 export interface QuoteInput {
   number: string;
@@ -9,223 +13,360 @@ export interface QuoteInput {
   customer: string;
   phone: string;
   email: string;
-  vehicle: Vehicle;
+  vehicle: QuoteVehicle;
+  pricePerDay: number; // CRC
+  /** Extra vehicles for the same dates. */
+  more?: { vehicle: QuoteVehicle; pricePerDay: number }[];
   start: string;
   end: string;
+  startNote?: string; // e.g. "6:00 a.m."
+  endNote?: string;
   days: number;
-  pricePerDay: number; // CRC
   zeroDeductible: boolean;
-  zeroDeductibleUSDPerDay: number;
+  zeroDeductibleUSDPerDay: number; // per vehicle
   rate: number | null; // CRC per USD
   deliveryPlace: string;
   deliveryFee: number; // CRC
   discount: number; // CRC
   notes: string;
+  /** "bi" (default) prints Spanish with English underneath. */
+  lang?: 'bi' | 'es' | 'en';
 }
 
+const quoteVehicles = (q: QuoteInput) => [{ vehicle: q.vehicle, pricePerDay: q.pricePerDay }, ...(q.more ?? [])];
+
 export function quoteTotals(q: QuoteInput) {
-  const rental = q.pricePerDay * q.days;
-  const zdUSD = q.zeroDeductible ? q.zeroDeductibleUSDPerDay * q.days : 0;
+  const vehicles = quoteVehicles(q);
+  const rental = vehicles.reduce((sum, v) => sum + v.pricePerDay * q.days, 0);
+  const zdUSD = q.zeroDeductible ? q.zeroDeductibleUSDPerDay * q.days * vehicles.length : 0;
   const zdCRC = q.zeroDeductible && q.rate ? Math.round(zdUSD * q.rate) : 0;
   const total = Math.max(0, rental + zdCRC + q.deliveryFee - q.discount);
   return { rental, zdUSD, zdCRC, total, advance: Math.round(total / 2), pendingUSD: q.zeroDeductible && !q.rate ? zdUSD : 0 };
 }
 
-const crc = (n: number) => `CRC ${Math.round(n).toLocaleString('es-CR')}`;
-const d = (iso: string) =>
-  new Date(`${iso}T12:00:00Z`).toLocaleDateString('es-CR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+type RGB = [number, number, number];
+const forest: RGB = [27, 67, 50];
+const dark: RGB = [15, 42, 31];
+const leaf: RGB = [122, 182, 72];
+const lime: RGB = [190, 224, 130];
+const ink: RGB = [28, 36, 32];
+const muted: RGB = [106, 122, 114];
+const line: RGB = [222, 229, 224];
+const mist: RGB = [244, 248, 243];
+const white: RGB = [255, 255, 255];
 
-async function loadLogo(): Promise<string | null> {
+async function loadBase64(url: string): Promise<string | null> {
   try {
-    const blob = await (await fetch('/images/LOGOSLOTH.png')).blob();
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const blob = await r.blob();
     return await new Promise((res) => {
-      const r = new FileReader();
-      r.onload = () => res(r.result as string);
-      r.onerror = () => res(null);
-      r.readAsDataURL(blob);
+      const reader = new FileReader();
+      reader.onload = () => res((reader.result as string).split(',')[1] ?? null);
+      reader.onerror = () => res(null);
+      reader.readAsDataURL(blob);
     });
   } catch {
     return null;
   }
 }
 
+const FONTS = { regular: 'Inter-Regular', semibold: 'Inter-SemiBold', display: 'Syne-Bold' } as const;
+type Font = keyof typeof FONTS;
+
+/** Registers the brand fonts. Returns false if any is missing (Helvetica is used then). */
+async function loadFonts(doc: JsPDF): Promise<boolean> {
+  const names = Object.values(FONTS);
+  const files = await Promise.all(names.map((n) => loadBase64(`/fonts/pdf/${n}.ttf`)));
+  if (files.some((f) => !f)) return false;
+  names.forEach((n, i) => {
+    doc.addFileToVFS(`${n}.ttf`, files[i]!);
+    doc.addFont(`${n}.ttf`, n, 'normal');
+  });
+  return true;
+}
+
+const thousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const day = (iso: string, locale: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** Drops characters the embedded fonts can't draw, such as emojis. */
+const clean = (s: string) => s.replace(/[^\n\x20-\x7e\u00a0-\u017f\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20a1\u20ac]/g, '').trim();
+
 export async function buildQuotePdf(q: QuoteInput) {
   const { jsPDF } = await import('jspdf');
-  const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+  const doc = new jsPDF({ unit: 'pt', format: 'letter', compress: true });
   const W = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
   const M = 42;
-  const forest: [number, number, number] = [27, 67, 50];
-  const dark: [number, number, number] = [15, 42, 31];
-  const amber: [number, number, number] = [212, 160, 23];
-  const sand: [number, number, number] = [245, 230, 200];
-  const muted: [number, number, number] = [82, 121, 111];
+  const CW = W - 2 * M;
+  const FOOTER = 46;
+  const vehicles = quoteVehicles(q);
   const t = quoteTotals(q);
 
-  // Header band
-  doc.setFillColor(...dark);
-  doc.rect(0, 0, W, 110, 'F');
-  // The logo is white on transparent (about 3.26:1), so it sits on the dark band.
-  const logo = await loadLogo();
-  if (logo) {
-    doc.addImage(logo, 'PNG', M, 24, 156, 48);
-  } else {
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(22);
-    doc.text('Sloth Rent a Car', M, 56);
-  }
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(...sand);
-  doc.text('Turrialba · Costa Rica · slothrentacar.com', M, 90);
-  doc.setTextColor(...amber);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('COTIZACIÓN / QUOTE', W - M, 50, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(255, 255, 255);
-  doc.text(`N.º ${q.number}`, W - M, 68, { align: 'right' });
-  doc.text(`${d(q.date)} · Válida ${q.validDays} días / Valid ${q.validDays} days`, W - M, 84, { align: 'right' });
-
-  // Customer + trip boxes
-  let y = 140;
-  const box = (x: number, w: number, title: string, lines: string[]) => {
-    doc.setFillColor(250, 250, 247);
-    doc.setDrawColor(230, 230, 225);
-    doc.roundedRect(x, y, w, 96, 8, 8, 'FD');
-    doc.setTextColor(...muted);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text(title, x + 14, y + 20);
-    doc.setTextColor(30, 30, 30);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10.5);
-    lines.filter(Boolean).forEach((l, i) => doc.text(l, x + 14, y + 40 + i * 16, { maxWidth: w - 28 }));
-  };
-  const half = (W - 2 * M - 14) / 2;
-  box(M, half, 'CLIENTE / CUSTOMER', [q.customer || '—', q.phone, q.email]);
-  box(M + half + 14, half, 'ALQUILER / RENTAL', [
-    `${q.vehicle.name} ${q.vehicle.year} · ${q.vehicle.passengers} pas. · ${q.vehicle.drive} · Automático`,
-    `Retiro / Pickup: ${d(q.start)}`,
-    `Devolución / Return: ${d(q.end)}`,
-    q.deliveryPlace ? `Entrega / Delivery: ${q.deliveryPlace}` : '',
+  const [branded, header, ...photos] = await Promise.all([
+    loadFonts(doc),
+    loadBase64('/images/cotizacion/encabezado.jpg'),
+    ...vehicles.map(({ vehicle: v }) => loadBase64(`/images/cotizacion/${v.twinOf ?? v.slug}.jpg`)),
   ]);
 
-  // Line items
-  y += 124;
-  doc.setFillColor(...forest);
-  doc.roundedRect(M, y, W - 2 * M, 26, 6, 6, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text('DESCRIPCIÓN / DESCRIPTION', M + 14, y + 17);
-  doc.text('CANT. / QTY', W - M - 190, y + 17, { align: 'right' });
-  doc.text('PRECIO / PRICE', W - M - 100, y + 17, { align: 'right' });
-  doc.text('TOTAL', W - M - 14, y + 17, { align: 'right' });
-  y += 26;
-  const item = (desc: string, qty: string, price: string, total: string, shade: boolean) => {
-    if (shade) {
-      doc.setFillColor(253, 246, 232);
-      doc.rect(M, y, W - 2 * M, 28, 'F');
+  const crc = (n: number) => `${branded ? '₡' : 'CRC '}${thousands(n)}`;
+  const lang = q.lang ?? 'bi';
+  const tr = (es: string, en: string) => (lang === 'en' ? en : es);
+  /** English line under the Spanish one, only in bilingual quotes. */
+  const sub = (en: string) => (lang === 'bi' ? en : '');
+  const dateMain = (iso: string) => day(iso, lang === 'en' ? 'en-US' : 'es-CR');
+
+  const style = (font: Font, size: number, color: RGB) => {
+    if (branded) doc.setFont(FONTS[font], 'normal');
+    else doc.setFont('helvetica', font === 'regular' ? 'normal' : 'bold');
+    doc.setFontSize(size);
+    doc.setTextColor(...color);
+  };
+  const text = (s: string, x: number, y: number, font: Font, size: number, color: RGB, align: 'left' | 'right' | 'center' = 'left') => {
+    style(font, size, color);
+    doc.text(s, x, y, { align });
+  };
+  /** Wraps to a width; keeps at most `max` lines. */
+  const wrap = (s: string, w: number, font: Font, size: number, max = 99): string[] => {
+    style(font, size, ink);
+    const lines = doc.splitTextToSize(s, w) as string[];
+    return lines.length > max ? [...lines.slice(0, max - 1), `${lines[max - 1].replace(/.{2}$/, '')}…`] : lines;
+  };
+  const label = (es: string, en: string, x: number, y: number) => {
+    const main = tr(es, en).toUpperCase();
+    text(main, x, y, 'semibold', 7.5, forest);
+    if (sub(en) && en !== es) {
+      const w = doc.getTextWidth(main);
+      text(en, x + w + 5, y, 'regular', 7.5, muted);
     }
-    doc.setTextColor(30, 30, 30);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.text(desc, M + 14, y + 18, { maxWidth: W - 2 * M - 230 });
-    doc.text(qty, W - M - 190, y + 18, { align: 'right' });
-    doc.text(price, W - M - 100, y + 18, { align: 'right' });
-    doc.text(total, W - M - 14, y + 18, { align: 'right' });
-    y += 28;
   };
-  let shade = false;
-  item(`Alquiler ${q.vehicle.name} / Rental`, `${q.days} d`, crc(q.pricePerDay), crc(t.rental), (shade = !shade));
-  if (q.zeroDeductible)
+  const hr = (x1: number, x2: number, y: number) => {
+    doc.setDrawColor(...line);
+    doc.setLineWidth(0.7);
+    doc.line(x1, y, x2, y);
+  };
+
+  let y = 0;
+  /** Starts a new page when the next block doesn't fit above the footer. */
+  const ensure = (h: number) => {
+    if (y + h <= H - FOOTER - 8) return;
+    doc.addPage();
+    doc.setFillColor(...dark);
+    doc.rect(0, 0, W, 34, 'F');
+    text('Sloth Rent a Car', M, 22, 'semibold', 9.5, white);
+    text(q.number, W - M, 22, 'regular', 9, lime, 'right');
+    y = 62;
+  };
+
+  /* Header */
+  const HEAD = 138;
+  doc.setFillColor(...dark);
+  doc.rect(0, 0, W, HEAD, 'F');
+  if (header) doc.addImage(header, 'JPEG', 0, 0, W, HEAD);
+  else text('Sloth Rent a Car', M, 56, 'display', 22, white);
+  const title = tr('Cotización', 'Quote');
+  text(title, M, 101, 'display', 23, white);
+  if (sub('Quote')) {
+    const w = doc.getTextWidth(title);
+    text('Quote', M + w + 9, 101, 'regular', 13, lime);
+  }
+  text(`${q.number}  ·  ${dateMain(q.date)}`, M, 119, 'regular', 9, white);
+  doc.setFillColor(...leaf);
+  doc.rect(0, HEAD, W, 3, 'F');
+
+  /* Customer and dates */
+  y = HEAD + 30;
+  const gap = 18;
+  const colW = (CW - 2 * gap) / 3;
+  const place = clean(q.deliveryPlace);
+  const cols = [
+    { es: 'Cliente', en: 'Customer', main: clean(q.customer) || '—', lines: [clean(q.phone), clean(q.email)] },
+    { es: 'Retiro', en: 'Pickup', main: dateMain(q.start), lines: [clean(q.startNote ?? ''), sub(day(q.start, 'en-US')), place] },
+    { es: 'Devolución', en: 'Return', main: dateMain(q.end), lines: [clean(q.endNote ?? ''), sub(day(q.end, 'en-US'))] },
+  ].map((c) => ({
+    ...c,
+    mainLines: wrap(c.main, colW, 'semibold', 11, 2),
+    subLines: c.lines.filter(Boolean).flatMap((l) => wrap(l, colW, 'regular', 8.5, 2)),
+  }));
+  const colsH = Math.max(...cols.map((c) => c.mainLines.length * 13 + c.subLines.length * 12));
+  cols.forEach((c, i) => {
+    const x = M + i * (colW + gap);
+    if (i) {
+      doc.setDrawColor(...line);
+      doc.setLineWidth(0.7);
+      doc.line(x - gap / 2, y - 7, x - gap / 2, y + 8 + colsH);
+    }
+    label(c.es, c.en, x, y);
+    c.mainLines.forEach((l, j) => text(l, x, y + 17 + j * 13, 'semibold', 11, ink));
+    const y2 = y + 17 + c.mainLines.length * 13;
+    c.subLines.forEach((l, j) => text(l, x, y2 + 1 + j * 12, 'regular', 8.5, muted));
+  });
+  y += 24 + colsH;
+
+  /* Vehicles: one wide card, or a two-column grid */
+  const photo = (i: number, x: number, top: number, w: number, h: number) => {
+    const img = photos[i];
+    if (!img) return;
+    const p = doc.getImageProperties(img);
+    const k = Math.min(w / p.width, h / p.height);
+    doc.addImage(img, 'JPEG', x + (w - p.width * k) / 2, top + (h - p.height * k) / 2, p.width * k, p.height * k);
+  };
+  const card = (x: number, w: number, h: number) => {
+    doc.setFillColor(...white);
+    doc.setDrawColor(...line);
+    doc.setLineWidth(0.9);
+    doc.roundedRect(x, y, w, h, 10, 10, 'FD');
+  };
+  const specs = (v: QuoteVehicle) => ({
+    main: [tr(`${v.passengers} pasajeros`, `${v.passengers} passengers`), tr('Automático', 'Automatic'), v.drive],
+    en: sub(`${v.passengers} passengers · Automatic · ${v.drive}`),
+  });
+  if (vehicles.length === 1) {
+    const h = 116;
+    const v = q.vehicle;
+    card(M, CW, h);
+    photo(0, M + 14, y + 8, 222, h - 16);
+    const x = M + 262;
+    label('Su vehículo', 'Your vehicle', x, y + 25);
+    text(v.name, x, y + 48, 'display', 19, forest);
+    text(String(v.year), x, y + 62, 'regular', 9.5, muted);
+    let cx = x;
+    specs(v).main.forEach((s) => {
+      style('semibold', 8.5, forest);
+      const w = doc.getTextWidth(s) + 16;
+      doc.setFillColor(...mist);
+      doc.roundedRect(cx, y + 71, w, 19, 9.5, 9.5, 'F');
+      doc.text(s, cx + 8, y + 83.7);
+      cx += w + 6;
+    });
+    if (specs(v).en) text(specs(v).en, x, y + 103, 'regular', 8, muted);
+    y += h + 24;
+  } else {
+    const w = (CW - 14) / 2;
+    const h = 148;
+    vehicles.forEach(({ vehicle: v }, i) => {
+      if (i % 2 === 0) ensure(h);
+      const x = M + (i % 2) * (w + 14);
+      card(x, w, h);
+      photo(i, x + 20, y + 10, w - 40, 88);
+      text(v.name, x + 16, y + 118, 'display', 13.5, forest);
+      text(`${v.year} · ${specs(v).main.join(' · ')}`, x + 16, y + 133, 'regular', 8.5, muted);
+      if (i % 2 === 1 || i === vehicles.length - 1) y += h + 14;
+    });
+    y += 12;
+  }
+
+  /* Price lines */
+  const xQty = W - M - 190;
+  const xPrice = W - M - 92;
+  const xTotal = W - M;
+  ensure(70);
+  label('Detalle', 'Details', M, y);
+  text(tr('DÍAS', 'DAYS'), xQty, y, 'semibold', 7.5, muted, 'right');
+  text(tr('POR DÍA', 'PER DAY'), xPrice, y, 'semibold', 7.5, muted, 'right');
+  text('TOTAL', xTotal, y, 'semibold', 7.5, muted, 'right');
+  y += 8;
+  hr(M, W - M, y);
+  const item = (es: string, en: string, qty: string, price: string, total: string) => {
+    const two = !!sub(en);
+    const h = two ? 29 : 25;
+    const mid = y + (two ? 17 : 16);
+    ensure(h);
+    text(wrap(tr(es, en), xQty - M - 40, 'semibold', 10, 1)[0], M, y + (two ? 13 : 16), 'semibold', 10, ink);
+    if (two) text(wrap(en, xQty - M - 40, 'regular', 8, 1)[0], M, y + 23, 'regular', 8, muted);
+    text(qty, xQty, mid, 'regular', 10, ink, 'right');
+    text(price, xPrice, mid, 'regular', 10, ink, 'right');
+    text(total, xTotal, mid, 'semibold', 10, ink, 'right');
+    y += h;
+    hr(M, W - M, y);
+  };
+  vehicles.forEach(({ vehicle: v, pricePerDay }) =>
+    item(`Alquiler ${v.name}`, `${v.name} rental`, String(q.days), crc(pricePerDay), crc(pricePerDay * q.days)),
+  );
+  if (q.zeroDeductible) {
+    const n = vehicles.length;
     item(
-      'Deducible cero / Zero deductible',
-      `${q.days} d`,
-      `USD ${q.zeroDeductibleUSDPerDay}`,
-      q.rate ? crc(t.zdCRC) : `USD ${t.zdUSD}`,
-      (shade = !shade),
+      `Deducible cero${n > 1 ? ` (${n} vehículos)` : ''}`,
+      `Zero deductible${n > 1 ? ` (${n} vehicles)` : ''}`,
+      String(q.days),
+      `$${q.zeroDeductibleUSDPerDay * n}`,
+      q.rate ? crc(t.zdCRC) : `$${t.zdUSD}`,
     );
-  if (q.deliveryFee) item(`Entrega / Delivery${q.deliveryPlace ? `: ${q.deliveryPlace}` : ''}`, '1', crc(q.deliveryFee), crc(q.deliveryFee), (shade = !shade));
-  if (q.discount) item('Descuento / Discount', '1', `- ${crc(q.discount)}`, `- ${crc(q.discount)}`, (shade = !shade));
+  }
+  if (q.deliveryFee) item(`Entrega${place ? `: ${place}` : ''}`, `Delivery${place ? `: ${place}` : ''}`, '', '', crc(q.deliveryFee));
+  if (q.discount) item('Descuento', 'Discount', '', '', `-${crc(q.discount)}`);
 
-  // Totals
-  y += 10;
-  const tx = W - M - 230;
-  doc.setDrawColor(...amber);
-  doc.setLineWidth(1.5);
-  doc.line(tx, y, W - M, y);
-  y += 22;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(...forest);
-  doc.text('TOTAL', tx, y);
-  doc.text(crc(t.total) + (t.pendingUSD ? ` + USD ${t.pendingUSD}` : ''), W - M, y, { align: 'right' });
+  /* Total */
+  y += 14;
+  const TH = 66;
+  ensure(TH);
+  doc.setFillColor(...forest);
+  doc.roundedRect(M, y, CW, TH, 10, 10, 'F');
+  const pct = (es: string, en: string) => (lang === 'bi' ? `${es} / ${en}` : tr(es, en));
+  text('Total', M + 20, y + 23, 'regular', 9.5, lime);
+  text(crc(t.total) + (t.pendingUSD ? ` + $${t.pendingUSD}` : ''), M + 20, y + 48, 'semibold', 23, white);
   if (q.rate) {
-    y += 15;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(...muted);
-    doc.text(`≈ USD ${(t.total / q.rate).toFixed(0)} (TC ${q.rate.toFixed(2)})`, W - M, y, { align: 'right' });
+    const w = doc.getTextWidth(crc(t.total));
+    text(`≈ $${thousands(t.total / q.rate)} USD`, M + 20 + w + 10, y + 48, 'regular', 10, lime);
   }
-  y += 20;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10.5);
-  doc.setTextColor(30, 30, 30);
-  doc.text('Adelanto para reservar (50%) / Deposit to book', tx, y);
-  doc.setFont('helvetica', 'bold');
-  doc.text(crc(t.advance), W - M, y + 15, { align: 'right' });
+  const xr = W - M - 20;
+  text(pct('Adelanto del 50%, tras la revisión', '50% advance, after review'), xr, y + 23, 'regular', 8.5, lime, 'right');
+  text(crc(t.advance), xr, y + 41, 'semibold', 13, white, 'right');
+  text(pct(`Válida ${q.validDays} días`, `Valid for ${q.validDays} days`), xr, y + 55, 'regular', 8, lime, 'right');
+  y += TH + 23;
 
-  // Included + requirements
-  y += 44;
-  const col = (x: number, title: string, lines: string[]) => {
-    doc.setTextColor(...forest);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.text(title, x, y);
-    doc.setTextColor(50, 50, 50);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    lines.forEach((l, i) => doc.text(`•  ${l}`, x, y + 18 + i * 15, { maxWidth: half - 10 }));
+  /* Included and requirements */
+  const half = (CW - 28) / 2;
+  const list = (x: number, es: string, en: string, rows: [string, string][]) => {
+    label(es, en, x, y);
+    let ly = y + 17;
+    rows.forEach(([a, b]) => {
+      doc.setDrawColor(...leaf);
+      doc.setLineWidth(1.4);
+      doc.lines([[2.4, 2.6], [4.6, -5.6]], x, ly - 3.2);
+      text(tr(a, b), x + 14, ly, 'regular', 9, ink);
+      if (sub(b)) text(b, x + 14, ly + 9.5, 'regular', 7.5, muted);
+      ly += sub(b) ? 23 : 15.5;
+    });
+    return ly;
   };
-  col(M, 'Incluye / Included', [
-    'Seguro: robo, pérdida total y daños a terceros',
-    'Insurance: theft, total loss, third-party damage',
-    'Tanque lleno, se devuelve lleno / Full-to-full fuel',
-    'Asistencia por WhatsApp / WhatsApp support',
+  ensure(lang === 'bi' ? 75 : 50);
+  const left = list(M, 'Incluye', 'Included', [
+    ['Seguro: robo, pérdida total y daños a terceros', 'Insurance: theft, total loss, third-party damage'],
+    ['Tanque lleno; se devuelve lleno', 'Full tank; return it full'],
+    ['Asistencia por WhatsApp', 'WhatsApp support'],
   ]);
-  col(M + half + 14, 'Requisitos / Requirements', [
-    'Edad mínima 25 años / Minimum age 25',
-    'Licencia con 3+ años / License held 3+ years',
-    'Garantía: tarjeta de crédito o efectivo',
-    'Guarantee: credit card or cash',
+  const right = list(M + half + 28, 'Requisitos', 'Requirements', [
+    ['Edad mínima de 25 años', 'Minimum age 25'],
+    ['Licencia con 3 años o más', 'License held for 3+ years'],
+    ['Garantía: tarjeta de crédito o efectivo', 'Guarantee: credit card or cash'],
   ]);
+  y = Math.max(left, right) + 2;
 
-  if (q.notes) {
-    y += 92;
-    doc.setTextColor(...forest);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.text('Notas / Notes', M, y);
-    doc.setTextColor(50, 50, 50);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.text(q.notes, M, y + 16, { maxWidth: W - 2 * M });
+  /* Notes */
+  const notes = clean(q.notes);
+  if (notes) {
+    const rows = wrap(notes, CW - 28, 'regular', 9);
+    ensure(Math.min(rows.length, 4) * 12.5 + 5);
+    label('Notas', 'Notes', M, y);
+    y += 15;
+    rows.forEach((r) => {
+      ensure(4);
+      text(r, M, y, 'regular', 9, ink);
+      y += 12.5;
+    });
   }
 
-  // Footer
-  const H = doc.internal.pageSize.getHeight();
-  doc.setFillColor(...sand);
-  doc.rect(0, H - 56, W, 56, 'F');
-  doc.setTextColor(...forest);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text('¡Gracias por elegirnos! / Thank you for choosing us!', W / 2, H - 34, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text('Turrialba, Ruta 10, frente al colegio IET, Plaza Nuri · WhatsApp +506 7189 6080 · slothrentacar.com', W / 2, H - 18, { align: 'center' });
+  /* Footer on every page */
+  for (let p = 1; p <= doc.getNumberOfPages(); p++) {
+    doc.setPage(p);
+    doc.setFillColor(...mist);
+    doc.rect(0, H - FOOTER, W, FOOTER, 'F');
+    text('WhatsApp +506 7189 6080', M, H - 27, 'semibold', 9, forest);
+    text('Turrialba, Ruta 10, frente al colegio IET, Plaza Nuri', M, H - 14.5, 'regular', 8, muted);
+    text('slothrentacar.com', W - M, H - 27, 'semibold', 9, forest, 'right');
+    text(pct('Gracias por elegirnos', 'Thank you for choosing us'), W - M, H - 14.5, 'regular', 8, muted, 'right');
+  }
 
   return doc;
 }
