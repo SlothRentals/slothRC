@@ -17,6 +17,8 @@ export interface QuoteInput {
   pricePerDay: number; // CRC
   /** Extra vehicles for the same dates. */
   more?: { vehicle: QuoteVehicle; pricePerDay: number }[];
+  /** The vehicles are alternatives to choose from: each has its own total and nothing is added up. */
+  options?: boolean;
   start: string;
   end: string;
   startNote?: string; // e.g. "6:00 a.m."
@@ -242,23 +244,26 @@ export async function buildQuotePdf(q: QuoteInput) {
     if (specs(v).en) text(specs(v).en, x, y + 103, 'regular', 8, muted);
     y += h + 24;
   } else {
-    const w = (CW - 14) / 2;
-    const h = 148;
+    const perRow = vehicles.length === 3 ? 3 : 2;
+    const w = (CW - 14 * (perRow - 1)) / perRow;
+    const h = perRow === 3 ? 130 : 148;
     vehicles.forEach(({ vehicle: v }, i) => {
-      if (i % 2 === 0) ensure(h);
-      const x = M + (i % 2) * (w + 14);
+      if (i % perRow === 0) ensure(h);
+      const x = M + (i % perRow) * (w + 14);
       card(x, w, h);
-      photo(i, x + 20, y + 10, w - 40, 88);
-      text(v.name, x + 16, y + 118, 'display', 13.5, forest);
-      text(`${v.year} · ${specs(v).main.join(' · ')}`, x + 16, y + 133, 'regular', 8.5, muted);
-      if (i % 2 === 1 || i === vehicles.length - 1) y += h + 14;
+      const pad = perRow === 3 ? 12 : 16;
+      photo(i, x + pad + 4, y + 10, w - 2 * pad - 8, h - 60);
+      text(v.name, x + pad, y + h - 30, 'display', perRow === 3 ? 12 : 13.5, forest);
+      const line2 = perRow === 3 ? specs(v).main : [String(v.year), ...specs(v).main];
+      text(line2.join(' · '), x + pad, y + h - 15, 'regular', 8.5, muted);
+      if (i % perRow === perRow - 1 || i === vehicles.length - 1) y += h + 14;
     });
     y += 12;
   }
 
   /* Price lines */
   const xQty = W - M - 190;
-  const xPrice = W - M - 92;
+  const xPrice = W - M - (q.options ? 104 : 92);
   const xTotal = W - M;
   ensure(70);
   label('Detalle', 'Details', M, y);
@@ -280,10 +285,14 @@ export async function buildQuotePdf(q: QuoteInput) {
     y += h;
     hr(M, W - M, y);
   };
+  // In an options quote, delivery, discount and zero deductible belong to every option.
+  const optionTotal = (pricePerDay: number) => quoteTotals({ ...q, pricePerDay, more: [], options: false });
+  const money = (o: ReturnType<typeof quoteTotals>) => crc(o.total) + (o.pendingUSD ? ` + $${o.pendingUSD}` : '');
+  const perDay = (price: number) => crc(price) + (q.options && q.zeroDeductible ? ` + $${q.zeroDeductibleUSDPerDay}` : '');
   vehicles.forEach(({ vehicle: v, pricePerDay }) =>
-    item(`Alquiler ${v.name}`, `${v.name} rental`, String(q.days), crc(pricePerDay), crc(pricePerDay * q.days)),
+    item(`Alquiler ${v.name}`, `${v.name} rental`, String(q.days), perDay(pricePerDay), q.options ? money(optionTotal(pricePerDay)) : crc(pricePerDay * q.days)),
   );
-  if (q.zeroDeductible) {
+  if (q.zeroDeductible && !q.options) {
     const n = vehicles.length;
     item(
       `Deducible cero${n > 1 ? ` (${n} vehículos)` : ''}`,
@@ -303,15 +312,23 @@ export async function buildQuotePdf(q: QuoteInput) {
   doc.setFillColor(...forest);
   doc.roundedRect(M, y, CW, TH, 10, 10, 'F');
   const pct = (es: string, en: string) => (lang === 'bi' ? `${es} / ${en}` : tr(es, en));
-  text('Total', M + 20, y + 23, 'regular', 9.5, lime);
-  text(crc(t.total) + (t.pendingUSD ? ` + $${t.pendingUSD}` : ''), M + 20, y + 48, 'semibold', 23, white);
-  if (q.rate) {
-    const w = doc.getTextWidth(crc(t.total));
-    text(`≈ $${thousands(t.total / q.rate)} USD`, M + 20 + w + 10, y + 48, 'regular', 10, lime);
-  }
   const xr = W - M - 20;
-  text(pct('Adelanto del 50%, tras la revisión', '50% advance, after review'), xr, y + 23, 'regular', 8.5, lime, 'right');
-  text(crc(t.advance), xr, y + 41, 'semibold', 13, white, 'right');
+  if (q.options) {
+    const cheapest = Math.min(...vehicles.map((v) => v.pricePerDay));
+    text(pct(`Desde, por ${q.days} días`, `From, for ${q.days} days`), M + 20, y + 23, 'regular', 9.5, lime);
+    text(money(optionTotal(cheapest)), M + 20, y + 48, 'semibold', 23, white);
+    text(pct('Usted elige el vehículo', 'You choose the vehicle'), xr, y + 23, 'regular', 8.5, lime, 'right');
+    text(q.zeroDeductible ? pct('Con deducible cero', 'With zero deductible') : pct('Sin deducible cero', 'Without zero deductible'), xr, y + 41, 'semibold', 11, white, 'right');
+  } else {
+    text('Total', M + 20, y + 23, 'regular', 9.5, lime);
+    text(money(t), M + 20, y + 48, 'semibold', 23, white);
+    if (q.rate) {
+      const w = doc.getTextWidth(crc(t.total));
+      text(`≈ $${thousands(t.total / q.rate)} USD`, M + 20 + w + 10, y + 48, 'regular', 10, lime);
+    }
+    text(pct('Adelanto del 50%, tras la revisión', '50% advance, after review'), xr, y + 23, 'regular', 8.5, lime, 'right');
+    text(crc(t.advance), xr, y + 41, 'semibold', 13, white, 'right');
+  }
   text(pct(`Válida ${q.validDays} días`, `Valid for ${q.validDays} days`), xr, y + 55, 'regular', 8, lime, 'right');
   y += TH + 23;
 
