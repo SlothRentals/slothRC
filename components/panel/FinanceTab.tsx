@@ -25,7 +25,7 @@ import {
   type MonthSummary,
   type UnpricedRental,
 } from '@/lib/panel/finance';
-import { IconAlert, IconCalendar, IconCar, IconCheck, IconLock, IconWallet } from './PanelIcons';
+import { IconAlert, IconCar, IconCheck, IconLock } from './PanelIcons';
 
 const API = '/panel/api/finance';
 const input =
@@ -36,8 +36,7 @@ const vName = (slug?: string) => (slug ? fleet.find((v) => v.slug === slug)?.nam
 const money = (n: number) => (n < 0 ? `−${formatCRC(-n)}` : formatCRC(n));
 const dayLabel = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('es-CR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-type View = 'resumen' | 'movimientos' | 'socios' | 'cierres' | 'periodo';
-type Filter = 'todos' | 'rentas' | 'otros' | 'gasto';
+type View = 'resumen' | 'ingresos' | 'gastos' | 'socios' | 'cierres' | 'periodo';
 type Draft = Partial<FinanceEntry> & { type: EntryType };
 
 interface Data {
@@ -318,46 +317,6 @@ function FlowChart({ s }: { s: MonthSummary }) {
   );
 }
 
-/** Where the month's income comes from: rentals (automatic) and everything else (added by hand). */
-function IncomeCard({ s, upcoming, unpriced, late, onView, onAdd, onReservation }: { s: MonthSummary; upcoming: FinanceEntry[]; unpriced: UnpricedRental[]; late: FinanceEntry[]; onView: (f: Filter) => void; onAdd: () => void; onReservation: (id: string) => void }) {
-  const others = s.entries.filter((e) => e.type === 'ingreso' && !isRental(e)).length;
-  const soon = upcoming.reduce((a, e) => a + e.amount, 0);
-  const row = 'flex w-full items-center gap-3 py-3 text-left';
-  return (
-    <div className={card}>
-      <h3 className="font-heading font-semibold text-forest">De dónde vienen los ingresos</h3>
-      <div className="divide-y divide-forest/10">
-        <button type="button" onClick={() => onView('rentas')} className={row}>
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><IconCar /></span>
-          <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-forest-dark">Rentas de vehículos</span><span className="block text-xs text-gray-500">{s.rentals} {s.rentals === 1 ? 'renta' : 'rentas'}, entran solas desde las reservas</span></span>
-          <b className="shrink-0 text-sm text-emerald-700">{formatCRC(s.rentalIncome)}</b>
-        </button>
-        <div className={row}>
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><IconWallet /></span>
-          <button type="button" onClick={() => (others ? onView('otros') : onAdd())} className="min-w-0 flex-1 text-left"><span className="block text-sm font-semibold text-forest-dark">Otros ingresos</span><span className="block text-xs text-gray-500">{others ? `${others} ${others === 1 ? 'agregado' : 'agregados'} a mano` : 'Aparte de las rentas. Toca para agregar'}</span></button>
-          <b className="shrink-0 text-sm text-emerald-700">{formatCRC(s.otherIncome)}</b>
-        </div>
-        {upcoming.length > 0 && (
-          <div className={row}>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sand text-amber-dark"><IconCalendar /></span>
-            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-forest-dark">Por entregar</span><span className="block text-xs text-gray-500">{upcoming.length} {upcoming.length === 1 ? 'renta confirmada' : 'rentas confirmadas'}. Suman el día del retiro</span></span>
-            <b className="shrink-0 text-sm text-gray-500">{formatCRC(soon)}</b>
-          </div>
-        )}
-      </div>
-      {unpriced.length > 0 && (
-        <div className="mt-2 rounded-xl bg-amber/10 p-3 text-sm text-forest-dark">
-          <p className="font-medium"><IconAlert className="mr-1 inline h-4 w-4 align-[-3px] text-amber-dark" />Rentas sin monto en colones, no suman a la caja:</p>
-          {unpriced.map((u) => <button key={u.id} type="button" onClick={() => onReservation(u.id)} className="mt-2 block text-left font-semibold text-forest underline underline-offset-2">{u.customer}, {vName(u.vehicle)}, {dayLabel(u.start)}</button>)}
-        </div>
-      )}
-      {late.length > 0 && (
-        <p className="mt-2 rounded-xl bg-amber/10 p-3 text-sm text-forest-dark"><IconAlert className="mr-1 inline h-4 w-4 align-[-3px] text-amber-dark" />El cierre de este mes no incluye {late.length === 1 ? '1 renta' : `${late.length} rentas`} ({formatCRC(late.reduce((a, e) => a + e.amount, 0))}). Reabre el mes en Cierres para sumarlas.</p>
-      )}
-    </div>
-  );
-}
-
 function LastMonths({ entries, month, settings }: { entries: FinanceEntry[]; month: string; settings: FinanceSettings }) {
   const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5));
   const rows = months.map((m) => monthSummary(entries, m, settings));
@@ -381,7 +340,52 @@ function LastMonths({ entries, month, settings }: { entries: FinanceEntry[]; mon
   );
 }
 
-function EntryRow({ e, balance, showDate, onOpen }: { e: FinanceEntry; balance?: number; showDate?: boolean; onOpen: (e: FinanceEntry) => void }) {
+/** Rentals that need a fix before they count in the cash. */
+function RentalAlerts({ unpriced, late, onReservation }: { unpriced: UnpricedRental[]; late: FinanceEntry[]; onReservation: (id: string) => void }) {
+  const box = 'rounded-2xl bg-amber/10 p-4 text-sm text-forest-dark';
+  const icon = <IconAlert className="mr-1 inline h-4 w-4 align-[-3px] text-amber-dark" />;
+  return (
+    <>
+      {unpriced.length > 0 && (
+        <div className={box}>
+          <p className="font-medium">{icon}Rentas sin monto en colones, no suman a la caja:</p>
+          {unpriced.map((u) => <button key={u.id} type="button" onClick={() => onReservation(u.id)} className="mt-2 block text-left font-semibold text-forest underline underline-offset-2">{u.customer}, {vName(u.vehicle)}, {dayLabel(u.start)}</button>)}
+        </div>
+      )}
+      {late.length > 0 && (
+        <p className={box}>{icon}El cierre de este mes no incluye {late.length === 1 ? '1 renta' : `${late.length} rentas`} ({formatCRC(late.reduce((a, e) => a + e.amount, 0))}). Reabre el mes en Cierres para sumarlas.</p>
+      )}
+    </>
+  );
+}
+
+/** One kind of movement with its own title, total and list by day. Income and expenses never share a list. */
+function EntrySection({ title, hint, list, tone, empty, onOpen }: { title: string; hint?: string; list: FinanceEntry[]; tone: 'up' | 'down' | 'soon'; empty: string; onOpen: (e: FinanceEntry) => void }) {
+  // Long lists start short, so the next section is always close.
+  const [all, setAll] = useState(false);
+  const rows = all || list.length <= 10 ? list : list.slice(0, 8);
+  return (
+    <section className="overflow-hidden rounded-2xl bg-white shadow-sm">
+      <div className="flex items-start justify-between gap-3 p-4">
+        <div className="min-w-0">
+          <h3 className="font-heading font-semibold text-forest">{title} <span className="font-sans text-sm font-normal text-gray-500">({list.length})</span></h3>
+          {hint && <p className="mt-0.5 text-xs text-gray-500">{hint}</p>}
+        </div>
+        <b className={cn('shrink-0 whitespace-nowrap font-heading text-lg', tone === 'up' ? 'text-emerald-700' : tone === 'down' ? 'text-rose-700' : 'text-gray-500')}>{formatCRC(list.reduce((a, e) => a + e.amount, 0))}</b>
+      </div>
+      {rows.map((e, i) => (
+        <Fragment key={e.id}>
+          {rows[i - 1]?.date !== e.date && <div className="bg-sand-light px-4 py-1.5 text-xs font-semibold text-forest first-letter:uppercase">{dayLabel(e.date)}</div>}
+          <EntryRow e={e} onOpen={onOpen} />
+        </Fragment>
+      ))}
+      {rows.length < list.length && <button type="button" onClick={() => setAll(true)} className="w-full border-t border-forest/10 py-3.5 text-sm font-semibold text-forest hover:bg-cream">Ver los {list.length}</button>}
+      {!list.length && <p className="border-t border-forest/5 p-5 text-center text-sm text-gray-500">{empty}</p>}
+    </section>
+  );
+}
+
+function EntryRow({ e, showDate, onOpen }: { e: FinanceEntry; showDate?: boolean; onOpen: (e: FinanceEntry) => void }) {
   const inc = e.type === 'ingreso';
   const method = PAY_METHODS.find((m) => m.id === e.method)?.label;
   // Rental descriptions are "client · dates": the client goes on top, the dates below.
@@ -396,7 +400,6 @@ function EntryRow({ e, balance, showDate, onOpen }: { e: FinanceEntry; balance?:
       </span>
       <span className="shrink-0 whitespace-nowrap text-right">
         <span className={cn('block text-sm font-semibold', inc ? 'text-emerald-700' : 'text-rose-700')}>{inc ? '+' : '−'}{formatCRC(e.amount)}</span>
-        {balance !== undefined && <span className="block text-xs text-gray-500">Saldo {money(balance)}</span>}
       </span>
     </button>
   );
@@ -572,7 +575,6 @@ export default function FinanceTab({ reservations, onReservation }: { reservatio
   const [month, setMonth] = useState(todayCR().slice(0, 7));
   const [view, setView] = useState<View>('resumen');
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [filter, setFilter] = useState<Filter>('todos');
   const [busy, setBusy] = useState('');
 
   const load = useCallback(async () => {
@@ -659,10 +661,14 @@ export default function FinanceTab({ reservations, onReservation }: { reservatio
   if (!data || !s) return <p className="text-sm text-forest-muted">Cargando finanzas…</p>;
 
   const cashNow = data.entries.filter((e) => e.date <= today).reduce((a, e) => a + (e.type === 'ingreso' ? e.amount : -e.amount), data.settings.initialBalance || 0);
-  const shown = s.entries.map((e, i) => ({ e, bal: s.balances[i] })).filter(({ e }) => filter === 'todos' || (filter === 'gasto' ? e.type === 'gasto' : e.type === 'ingreso' && isRental(e) === (filter === 'rentas'))).reverse();
-  const shownTotal = shown.reduce((a, { e }) => a + (filter !== 'todos' || e.type === 'ingreso' ? e.amount : -e.amount), 0);
+  const newestFirst = [...s.entries].reverse();
+  const expenses = newestFirst.filter((e) => e.type === 'gasto');
+  const rentals = newestFirst.filter(isRental);
+  const others = newestFirst.filter((e) => e.type === 'ingreso' && !isRental(e));
+  const unpriced = data.unpriced.filter((u) => monthOf(u.start) === month);
+  const late = data.late.filter((e) => monthOf(e.date) === month);
   const openRow = (x: FinanceEntry) => (closed ? notify('Este mes está cerrado.') : setDraft(x));
-  const see = (f: Filter) => { setFilter(f); setView('movimientos'); window.scrollTo({ top: 0 }); };
+  const byCar = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [vName(k), v]));
   const prev = monthSummary(data.entries, shiftMonth(month, -1), data.settings);
   const delta = (a: number, b: number) => (b ? `${a >= b ? '+' : '−'}${Math.abs(Math.round(((a - b) / b) * 100))}% vs mes anterior` : undefined);
   const pdfBtn = 'rounded-lg bg-forest px-3 py-2.5 text-sm font-semibold text-white hover:bg-forest-light disabled:opacity-50';
@@ -701,9 +707,9 @@ export default function FinanceTab({ reservations, onReservation }: { reservatio
           <button type="button" onClick={() => setMonth((m) => shiftMonth(m, 1))} aria-label="Mes siguiente" className="h-10 w-10 rounded-xl border border-forest/20 bg-white">›</button>
         </div>
         <div className="grid grid-cols-2 gap-2 lg:ml-auto lg:flex">
-          <button type="button" onClick={() => newEntry('gasto')} className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white">− Gasto</button>
-          <button type="button" onClick={() => newEntry('ingreso')} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">+ Otro ingreso</button>
-          {!closed && month <= today.slice(0, 7) && (
+          {view !== 'ingresos' && <button type="button" onClick={() => newEntry('gasto')} className={cn(view === 'gastos' && 'col-span-2', 'rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white')}>− Gasto</button>}
+          {view !== 'gastos' && <button type="button" onClick={() => newEntry('ingreso')} className={cn(view === 'ingresos' && 'col-span-2', 'rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white')}>+ Otro ingreso</button>}
+          {view === 'resumen' && !closed && month <= today.slice(0, 7) && (
             <button type="button" onClick={closeMonth} disabled={busy === 'close'} className="col-span-2 rounded-xl bg-forest-dark px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
               {busy === 'close' ? 'Cerrando…' : 'Cerrar mes'}
             </button>
@@ -712,10 +718,10 @@ export default function FinanceTab({ reservations, onReservation }: { reservatio
       </div>
 
       {/* Sub tabs */}
-      <div className="grid grid-cols-5 rounded-xl bg-white p-1 shadow-sm sm:inline-grid">
-        {([['resumen', 'Mes', 'Resumen'], ['movimientos', 'Lista', 'Movimientos'], ['socios', 'Socios', 'Socios'], ['cierres', 'Cierres', 'Cierres'], ['periodo', 'Corte', 'Corte de periodo']] as const).map(([id, short, label]) => (
-          <button key={id} type="button" onClick={() => setView(id)} className={cn('rounded-lg px-1 py-2 text-xs font-medium sm:px-4 sm:text-sm', view === id ? 'bg-forest text-white' : 'text-forest')}>
-            <span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span>
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1 shadow-sm sm:inline-grid">
+        {([['resumen', 'Resumen'], ['ingresos', 'Ingresos'], ['gastos', 'Gastos'], ['socios', 'Socios'], ['cierres', 'Cierres'], ['periodo', 'Corte']] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setView(id)} className={cn('rounded-lg px-2 py-2 text-sm font-medium sm:px-4', view === id ? 'bg-forest text-white' : 'text-forest')}>
+            {label}
           </button>
         ))}
       </div>
@@ -728,17 +734,13 @@ export default function FinanceTab({ reservations, onReservation }: { reservatio
             <Kpi title="Ganancia" value={money(s.net)} tone={s.net >= 0 ? 'up' : 'down'} sub={s.income ? `Margen ${Math.round(s.margin * 100)}%` : undefined} />
             <Kpi title="Saldo de caja" value={money(s.closing)} sub={`Inició el mes con ${money(s.opening)}`} />
           </div>
-          <IncomeCard s={s} upcoming={soon} unpriced={data.unpriced.filter((u) => monthOf(u.start) === month)} late={data.late.filter((e) => monthOf(e.date) === month)} onView={see} onAdd={() => newEntry('ingreso')} onReservation={onReservation} />
-          <FlowChart s={s} />
-          <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
-            <Bars title="Gastos por categoría" data={s.expenseByCategory} color="bg-rose-500" empty="Sin gastos este mes." />
-            <Bars title="Gastos por socio" data={s.expenseByPartner} color="bg-amber" empty="Sin gastos este mes." />
-            <Bars title="Ingresos por vehículo" data={Object.fromEntries(Object.entries(s.incomeByVehicle).map(([k, v]) => [vName(k), v]))} color="bg-emerald-600" empty="Sin rentas este mes." />
-            <LastMonths entries={data.entries} month={month} settings={data.settings} />
-          </div>
-          {Object.keys(s.expenseByVehicle).length > 0 && (
-            <Bars title="Gastos por vehículo" data={Object.fromEntries(Object.entries(s.expenseByVehicle).map(([k, v]) => [vName(k), v]))} color="bg-forest" empty="" />
+          {unpriced.length + late.length > 0 && (
+            <button type="button" onClick={() => setView('ingresos')} className="w-full rounded-2xl bg-amber/10 p-4 text-left text-sm font-medium text-forest-dark">
+              <IconAlert className="mr-1 inline h-4 w-4 align-[-3px] text-amber-dark" />Hay rentas que no están sumando a la caja. <span className="underline underline-offset-2">Ver en Ingresos</span>
+            </button>
           )}
+          <FlowChart s={s} />
+          <LastMonths entries={data.entries} month={month} settings={data.settings} />
 
           {/* Exports */}
           <div className={card}>
@@ -766,29 +768,25 @@ export default function FinanceTab({ reservations, onReservation }: { reservatio
 
       {view === 'periodo' && <PeriodView data={data} busy={busy} run={run} />}
 
-      {view === 'movimientos' && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-4 rounded-xl bg-white p-1 shadow-sm sm:inline-grid">
-            {([['todos', 'Todo'], ['rentas', 'Rentas'], ['otros', 'Otros'], ['gasto', 'Gastos']] as const).map(([t, label]) => (
-              <button key={t} type="button" onClick={() => setFilter(t)} className={cn('rounded-lg px-2 py-2 text-sm sm:px-5', filter === t ? 'bg-forest text-white' : 'text-forest')}>{label}</button>
-            ))}
-          </div>
-          <div className="flex items-baseline justify-between gap-3 px-1">
-            <span className="text-sm text-forest-muted">{{ todos: 'Resultado del mes', rentas: 'Total de rentas', otros: 'Total de otros ingresos', gasto: 'Total de gastos' }[filter]} ({shown.length})</span>
-            <b className={cn('whitespace-nowrap font-heading text-lg', filter === 'gasto' || shownTotal < 0 ? 'text-rose-700' : 'text-emerald-700')}>{money(shownTotal)}</b>
-          </div>
-          <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
-            {shown.map(({ e, bal }, i) => (
-              <Fragment key={e.id}>
-                {shown[i - 1]?.e.date !== e.date && <div className="bg-sand-light px-4 py-1.5 text-xs font-semibold text-forest first-letter:uppercase">{dayLabel(e.date)}</div>}
-                <EntryRow e={e} balance={filter === 'todos' ? bal : undefined} onOpen={openRow} />
-              </Fragment>
-            ))}
-            {!shown.length && <p className="p-6 text-center text-sm text-gray-500">{filter === 'otros' ? 'No hay otros ingresos' : filter === 'rentas' ? 'No hay rentas entregadas' : filter === 'gasto' ? 'No hay gastos' : 'No hay movimientos'} en {monthLabel(month)}.</p>}
-          </div>
-          <div className="grid grid-cols-2 gap-3 rounded-2xl bg-sand-light px-4 py-3 text-sm">
-            <span>Caja al inicio<b className="block whitespace-nowrap">{money(s.opening)}</b></span>
-            <span className="text-right">Saldo de caja<b className="block whitespace-nowrap">{money(s.closing)}</b></span>
+      {view === 'ingresos' && (
+        <div className="space-y-4">
+          <Kpi title={`Total de ingresos · ${monthLabel(month)}`} value={formatCRC(s.income)} tone="up" sub={delta(s.income, prev.income)} />
+          <RentalAlerts unpriced={unpriced} late={late} onReservation={onReservation} />
+          <EntrySection title="Rentas de vehículos" hint="Entran solas desde las reservas, el día del retiro" list={rentals} tone="up" empty={`No hay rentas entregadas en ${monthLabel(month)}.`} onOpen={openRow} />
+          <EntrySection title="Otros ingresos" hint="Los que agregas a mano, aparte de las rentas" list={others} tone="up" empty={`No hay otros ingresos en ${monthLabel(month)}.`} onOpen={openRow} />
+          {soon.length > 0 && <EntrySection title="Por entregar" hint="Rentas confirmadas. Todavía no suman" list={soon} tone="soon" empty="" onOpen={(e) => onReservation(e.reservationId!)} />}
+          <Bars title="Ingresos por vehículo" data={byCar(s.incomeByVehicle)} color="bg-emerald-600" empty="Sin ingresos por vehículo este mes." />
+        </div>
+      )}
+
+      {view === 'gastos' && (
+        <div className="space-y-4">
+          <Kpi title={`Total de gastos · ${monthLabel(month)}`} value={formatCRC(s.expenses)} tone="down" sub={delta(s.expenses, prev.expenses)} />
+          <Bars title="Gastos por categoría" data={s.expenseByCategory} color="bg-rose-500" empty="Sin gastos este mes." />
+          <EntrySection title="Detalle de gastos" list={expenses} tone="down" empty={`No hay gastos en ${monthLabel(month)}.`} onOpen={openRow} />
+          <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
+            <Bars title="Gastos por socio" data={s.expenseByPartner} color="bg-amber" empty="Sin gastos este mes." />
+            <Bars title="Gastos por vehículo" data={byCar(s.expenseByVehicle)} color="bg-forest" empty="Sin gastos por vehículo este mes." />
           </div>
         </div>
       )}
@@ -811,12 +809,16 @@ export default function FinanceTab({ reservations, onReservation }: { reservatio
                   </div>
                   <button type="button" onClick={() => newEntry('gasto', p)} className="shrink-0 rounded-xl bg-rose-600 px-3 py-2 text-sm font-semibold text-white">− Gasto</button>
                 </div>
-                {list.length > 0 && (
-                  <div className="border-t border-forest/5">
-                    {[...list].reverse().slice(0, 6).map((e) => <EntryRow key={e.id} e={e} showDate onOpen={openRow} />)}
-                    {list.length > 6 && <p className="px-4 py-2 text-xs text-gray-400">y {list.length - 6} más en Movimientos</p>}
-                  </div>
-                )}
+                {([['Gastos', 'gasto'], ['Recibió o aportó', 'ingreso']] as const).map(([label, type]) => {
+                  const part = list.filter((e) => e.type === type).reverse();
+                  return part.length > 0 && (
+                    <div key={type}>
+                      <div className="bg-sand-light px-4 py-1.5 text-xs font-semibold text-forest">{label}</div>
+                      {part.slice(0, 5).map((e) => <EntryRow key={e.id} e={e} showDate onOpen={openRow} />)}
+                      {part.length > 5 && <button type="button" onClick={() => setView(type === 'gasto' ? 'gastos' : 'ingresos')} className="px-4 py-3 text-xs font-medium text-forest underline underline-offset-2">Ver {part.length - 5} más en {type === 'gasto' ? 'Gastos' : 'Ingresos'}</button>}
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
