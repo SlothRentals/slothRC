@@ -1114,7 +1114,13 @@ export default function AdminPanel() {
             {tab === 'cotizar' && <QuoteTab config={config} onBook={(d) => setDraft(d)} />}
             {tab === 'reservas' && <ListTab all={all} onOpen={(r) => setDraft(r)} />}
             {tab === 'estadisticas' && <StatsTab all={all} />}
-            {tab === 'finanzas' && <FinanceTab />}
+            {tab === 'finanzas' && <FinanceTab
+                reservations={all}
+                onReservation={(id) => {
+                  const r = all.find((x) => x.id === id);
+                  if (r) setDraft(r);
+                }}
+              />}
           </>
         )}
       </main>

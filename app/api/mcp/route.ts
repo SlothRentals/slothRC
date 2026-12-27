@@ -10,17 +10,21 @@
 // it automatically when a correo is given), and the finance tools (registrar_gasto, registrar_ingreso, resumen_finanzas,
 // eliminar_movimiento, borrar_finanzas).
 import { timingSafeEqual } from 'crypto';
+import { after } from 'next/server';
 import { getReservation, listReservations, saveReservation } from '@/lib/panel/store';
 import type { Reservation } from '@/lib/panel/types';
 import { fleet } from '@/lib/panel/fleet';
 import { addDays, overlapDays, rentalDays, todayCR } from '@/lib/panel/dates';
-import { PARTNERS, PAY_METHODS, monthLabel, monthOf, monthSummary, periodLabel, periodSummary, resolveCategory, resolvePartner, type FinanceEntry } from '@/lib/panel/finance';
-import { deleteCloses, deleteEntries, getSettings, listCloses, listEntries, saveEntries, saveSettings } from '@/lib/panel/financeStore';
-import { ledgerTab, closesTab, pushTabs, sheetsConfigured } from '@/lib/panel/sheets';
+import { PARTNERS, PAY_METHODS, monthLabel, monthOf, monthSummary, periodLabel, periodSummary, resolveCategory, resolvePartner, RENTAL_CATEGORY, type FinanceEntry } from '@/lib/panel/finance';
+import { deleteCloses, deleteEntries, listCloses, saveEntries, saveSettings } from '@/lib/panel/financeStore';
+import { loadLedger, syncSheets } from '@/lib/panel/ledger';
+import { sheetsConfigured } from '@/lib/panel/sheets';
 import { emailConfigured, reservationEmail, sendEmail } from '@/lib/panel/email';
 import { formUrl, newFormToken } from '@/lib/panel/registro';
 
 export const dynamic = 'force-dynamic';
+// Google Sheets is updated after answering and can take a while.
+export const maxDuration = 60;
 
 const SERVER_INFO = { name: 'sloth-rent-a-car', version: '1.0.0' };
 const SUPPORTED_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -277,13 +281,13 @@ const TOOLS = [
     name: 'registrar_ingreso',
     title: 'Registrar ingreso',
     description:
-      'Registra un ingreso en las finanzas del panel (suma al saldo de caja): un alquiler cobrado, entrega, cero deducible, cargo extra o un aporte de un socio. Montos en colones.',
+      'Registra un ingreso APARTE de las rentas (suma al saldo de caja): entrega, cero deducible, cargo extra, comisión o aporte de un socio. Las rentas NO se registran aquí: el total de cada reserva confirmada entra solo a la caja el día del retiro. Si el monto de una renta está mal, se corrige en la reserva. Montos en colones.',
     inputSchema: {
       type: 'object',
       properties: {
         monto: { type: 'number', description: 'Monto en colones (CRC), positivo' },
-        descripcion: { type: 'string', description: 'Ej. "Alquiler Agya, Juan Pérez"' },
-        categoria: { type: 'string', description: 'Alquiler, Entrega y transporte, Cero deducible, Cargos extra, Aporte de socio u Otros' },
+        descripcion: { type: 'string', description: 'Ej. "Limpieza extra Agya, Juan Pérez"' },
+        categoria: { type: 'string', description: 'Entrega y transporte, Cero deducible, Cargos extra, Comisiones, Aporte de socio u Otros' },
         socio: { type: 'string', enum: [...PARTNERS], description: 'Opcional: socio que recibió el dinero o hizo el aporte' },
         fecha: { type: 'string', description: 'YYYY-MM-DD. Por defecto hoy.' },
         metodo: { type: 'string', enum: PAY_METHODS.map((m) => m.id), description: 'Opcional' },
@@ -296,7 +300,7 @@ const TOOLS = [
   {
     name: 'resumen_finanzas',
     title: 'Resumen de finanzas del mes',
-    description: 'Ingresos, gastos, ganancia, saldo de caja, gastos por socio y por categoría de un mes, y si el mes ya está cerrado. Puede listar los movimientos. Con desde_mes y hasta_mes da el corte de varios meses o de un año.',
+    description: 'Ingresos (rentas de las reservas confirmadas, que entran solas, y otros ingresos), gastos, ganancia, saldo de caja, gastos por socio y por categoría de un mes, y si el mes ya está cerrado. Puede listar los movimientos. Con desde_mes y hasta_mes da el corte de varios meses o de un año.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -325,7 +329,7 @@ const TOOLS = [
     name: 'borrar_finanzas',
     title: 'Borrar finanzas (un mes o todo)',
     description:
-      'Borra en bloque los movimientos de finanzas: de un mes (alcance "mes") o todo (alcance "todo", deja la caja en cero: movimientos, cierres de mes y saldo inicial). No toca las reservas. Llámalo primero SIN confirmar para ver qué se borraría, muéstraselo al usuario y pide que confirme con sus palabras; solo entonces vuelve a llamarlo con confirmar: true. No se puede deshacer.',
+      'Borra en bloque los movimientos de finanzas: de un mes (alcance "mes") o todo (alcance "todo": movimientos, cierres de mes y saldo inicial). No toca las reservas, y las rentas de las reservas confirmadas siguen contando en la caja. Llámalo primero SIN confirmar para ver qué se borraría, muéstraselo al usuario y pide que confirme con sus palabras; solo entonces vuelve a llamarlo con confirmar: true. No se puede deshacer.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -345,12 +349,6 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
 ];
-
-async function syncFinanceSheets() {
-  if (!sheetsConfigured()) return;
-  const [entries, closes, settings] = await Promise.all([listEntries(), listCloses(), getSettings()]);
-  await pushTabs([ledgerTab(entries, settings), closesTab(closes)]).catch(() => {});
-}
 
 async function callTool(name: string, args: Record<string, unknown>): Promise<string> {
   const all = await listReservations();
@@ -462,6 +460,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     if (args.hora_devolucion && TIME.test(String(args.hora_devolucion))) (r as Reservation & { returnTime?: string }).returnTime = String(args.hora_devolucion);
     await saveReservation(r);
     await verifySaved(r);
+    if (kind === 'reserva') after(() => syncSheets());
     if (kind === 'bloqueo') return `✅ BLOQUEO HECHO Y VERIFICADO EN EL PANEL [${code(r)}]: ${v.name} del ${from} al ${to}.`;
     const mail = r.email
       ? args.enviar_correo === false
@@ -511,6 +510,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     r.notes = [r.notes, 'Confirmada desde Claude'].filter(Boolean).join(' · ').slice(0, 2000);
     await saveReservation(r);
     await verifySaved(r);
+    after(() => syncSheets());
     return `✅✅ RESERVACIÓN CONFIRMADA ✅✅\nVerificada en el panel: [${code(r)}] ${vName(r.vehicle)} · ${r.customer} · ${r.start}→${r.end}.`;
   }
 
@@ -527,6 +527,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     r.notes = [r.notes, 'Cancelada desde Claude'].filter(Boolean).join(' · ');
     await saveReservation(r);
     await verifySaved(r);
+    after(() => syncSheets());
     return `✅ Reserva [${code(r)}] cancelada: ${vName(r.vehicle)} · ${r.customer || 'bloqueo'} · ${r.start}→${r.end}. Las fechas quedaron libres.`;
   }
 
@@ -536,6 +537,10 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     if (!(amount > 0)) throw new Error('El monto debe ser un número mayor que cero, en colones.');
     const partner = resolvePartner(args.socio);
     if (type === 'gasto' && !partner) throw new Error(`¿Quién pagó el gasto? Socios: ${PARTNERS.join(', ')}.`);
+    const category = resolveCategory(args.categoria, type);
+    if (type === 'ingreso' && category === RENTAL_CATEGORY) {
+      throw new Error('❌ NO SE REGISTRÓ: las rentas entran solas a la caja con el total de la reserva confirmada, el día del retiro. Si esta renta no está en el panel, hay que crear la reserva; si el monto está mal, se corrige en la reserva. Para otro tipo de ingreso, indica la categoría.');
+    }
     const date = args.fecha ? checkDate(args.fecha, 'fecha') : today;
     const closes = await listCloses();
     if (closes.some((c) => c.month === monthOf(date))) throw new Error(`${monthLabel(monthOf(date))} ya está cerrado. Hay que reabrirlo en el panel (Finanzas → Cierres) para agregar movimientos.`);
@@ -546,7 +551,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
       type,
       date,
       amount,
-      category: resolveCategory(args.categoria, type),
+      category,
       description: String(args.descripcion ?? '').trim().slice(0, 300),
       partner,
       method: PAY_METHODS.some((m) => m.id === args.metodo) ? (args.metodo as FinanceEntry['method']) : '',
@@ -556,8 +561,8 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
       updatedAt: now,
     };
     await saveEntries([entry]);
-    const [entries, settings] = await Promise.all([listEntries(), getSettings()]);
-    if (sheetsConfigured()) await pushTabs([ledgerTab(entries, settings), closesTab(closes)]).catch(() => {});
+    const { entries, settings } = await loadLedger();
+    after(() => syncSheets());
     const s = monthSummary(entries, monthOf(date), settings);
     return `✅ ${type === 'gasto' ? 'Gasto' : 'Ingreso'} registrado: ${crc(amount)} · ${entry.category} · ${entry.description}${partner ? ` · ${type === 'gasto' ? 'pagó' : 'socio'} ${partner}` : ''}${v ? ` · ${v.name}` : ''} · ${date}.\n${monthLabel(s.month)}: ingresos ${crc(s.income)}, gastos ${crc(s.expenses)}, ganancia ${crc(s.net)}, saldo de caja ${crc(s.closing)}.`;
   }
@@ -567,13 +572,14 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     const from = String(args.desde_mes);
     const to = String(args.hasta_mes ?? today.slice(0, 7));
     if (!MONTH.test(from) || !MONTH.test(to) || to < from) throw new Error('desde_mes y hasta_mes deben ser YYYY-MM, en orden.');
-    const [entries, settings] = await Promise.all([listEntries(), getSettings()]);
+    const { entries, settings } = await loadLedger();
     const p = periodSummary(entries, from, to, settings);
     const fmt = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${crc(n)}`).join('; ') || 'ninguno';
     return [
       `Corte ${periodLabel(from, to)}:`,
       `Ingresos ${crc(p.income)} · Gastos ${crc(p.expenses)} · Ganancia ${crc(p.net)}${p.income ? ` (margen ${Math.round(p.margin * 100)}%)` : ''} · Promedio por mes ${crc(p.avgNet)} · Saldo final ${crc(p.closing)}`,
       p.best ? `Mejor mes: ${monthLabel(p.best.month)} (${crc(p.best.net)})${p.worst ? ` · Más bajo: ${monthLabel(p.worst.month)} (${crc(p.worst.net)})` : ''}` : '',
+      `Rentas: ${p.rentals}, ${crc(p.rentalIncome)} · Otros ingresos: ${crc(p.otherIncome)}`,
       `Gastos por socio: ${fmt(p.expenseByPartner)}`,
       `Gastos por categoría: ${fmt(p.expenseByCategory)}`,
       'Mes por mes:',
@@ -583,14 +589,19 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
 
   if (name === 'resumen_finanzas') {
     const month = typeof args.mes === 'string' && /^\d{4}-\d{2}$/.test(args.mes) ? args.mes : today.slice(0, 7);
-    const [entries, settings, closes] = await Promise.all([listEntries(), getSettings(), listCloses()]);
+    const { entries, upcoming, unpriced, settings, closes } = await loadLedger();
     const s = monthSummary(entries, month, settings);
+    const coming = upcoming.filter((e) => monthOf(e.date) === month);
+    const noPrice = unpriced.filter((u) => monthOf(u.start) === month);
     const partner = resolvePartner(args.socio);
     const fmt = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${crc(n)}`).join('; ') || 'ninguno';
     const list = s.entries.filter((e) => !partner || e.partner === partner);
     const lines = [
       `${monthLabel(month)}${closes.some((c) => c.month === month) ? ' (CERRADO)' : ' (abierto)'}:`,
       `Saldo inicial ${crc(s.opening)} · Ingresos ${crc(s.income)} · Gastos ${crc(s.expenses)} · Ganancia ${crc(s.net)}${s.income ? ` (margen ${Math.round(s.margin * 100)}%)` : ''} · Saldo final ${crc(s.closing)}`,
+      `Rentas (de las reservas): ${s.rentals}, ${crc(s.rentalIncome)} · Otros ingresos: ${crc(s.otherIncome)}`,
+      ...(coming.length ? [`Por entregar este mes, todavía sin contar: ${coming.length} rentas, ${crc(coming.reduce((a, e) => a + e.amount, 0))}`] : []),
+      ...(noPrice.length ? [`⚠️ Rentas sin monto en colones (no suman): ${noPrice.map((u) => `[${u.id.slice(0, 8)}] ${u.customer}, ${vName(u.vehicle)}, ${u.start}`).join('; ')}`] : []),
       `Gastos por socio: ${fmt(s.expenseByPartner)}`,
       `Gastos por categoría: ${fmt(s.expenseByCategory)}`,
       `Ingresos por categoría: ${fmt(s.incomeByCategory)}`,
@@ -605,16 +616,17 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
   if (name === 'eliminar_movimiento') {
     const c = String(args.codigo ?? '').trim().replace(/[[\]]/g, '').toLowerCase();
     if (c.length < 6) throw new Error('El código debe tener al menos 6 caracteres. Usa resumen_finanzas con listar: true para verlo.');
-    const [entries, closes] = await Promise.all([listEntries(), listCloses()]);
+    const { entries, closes } = await loadLedger();
     const matches = entries.filter((e) => e.id.toLowerCase().startsWith(c));
     if (!matches.length) return `No encontré ningún movimiento con el código ${c}.`;
     if (matches.length > 1) return 'Hay varios movimientos con ese código; usa más caracteres.';
     const e = matches[0];
+    if (e.reservationId) return `❌ No se borró: [${c}] es una renta que viene de la reserva [${e.reservationId.slice(0, 8)}] (${e.description}). Para quitarla de la caja hay que cancelar la reserva o corregir su total.`;
     if (closes.some((x) => x.month === monthOf(e.date))) throw new Error(`${monthLabel(monthOf(e.date))} está cerrado. Reábrelo en el panel (Caja → Cierres) o usa borrar_finanzas para ese mes.`);
     await deleteEntries([e.id]);
-    await syncFinanceSheets();
-    const [after, settings] = await Promise.all([listEntries(), getSettings()]);
-    const s = monthSummary(after, monthOf(e.date), settings);
+    after(() => syncSheets());
+    const { entries: left, settings } = await loadLedger();
+    const s = monthSummary(left, monthOf(e.date), settings);
     return `✅ Borrado: ${e.type === 'gasto' ? 'gasto' : 'ingreso'} de ${crc(e.amount)} · ${e.category} · ${e.description} · ${e.date}.\n${monthLabel(s.month)}: ingresos ${crc(s.income)}, gastos ${crc(s.expenses)}, saldo de caja ${crc(s.closing)}.`;
   }
 
@@ -622,8 +634,8 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     const all = args.alcance === 'todo';
     const month = String(args.mes ?? '');
     if (!all && !/^\d{4}-\d{2}$/.test(month)) throw new Error('Indica el mes como YYYY-MM, o usa alcance "todo".');
-    const [entries, closes, settings] = await Promise.all([listEntries(), listCloses(), getSettings()]);
-    const gone = all ? entries : entries.filter((e) => monthOf(e.date) === month);
+    const { stored, closes, settings } = await loadLedger();
+    const gone = all ? stored : stored.filter((e) => monthOf(e.date) === month);
     // Later closes depend on this month's balance, so they are reopened too.
     const goneCloses = all ? closes : closes.filter((x) => x.month >= month);
     const inc = gone.filter((e) => e.type === 'ingreso').reduce((a, e) => a + e.amount, 0);
@@ -635,13 +647,13 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     ].filter(Boolean).join(', ');
     const scope = all ? 'TODAS las finanzas' : `las finanzas de ${monthLabel(month)}`;
     if (args.confirmar !== true) {
-      return `Esto borraría ${scope}: ${what}. Las reservas no se tocan. No se puede deshacer.\nPide al usuario que confirme y vuelve a llamar con confirmar: true.`;
+      return `Esto borraría ${scope}: ${what}. Las reservas no se tocan y sus rentas siguen contando en la caja. No se puede deshacer.\nPide al usuario que confirme y vuelve a llamar con confirmar: true.`;
     }
     await deleteEntries(gone.map((e) => e.id));
     await deleteCloses(goneCloses.map((x) => x.month));
     if (all) await saveSettings({ ...settings, initialBalance: 0 });
-    await syncFinanceSheets();
-    return `✅ Listo, se borraron ${scope}: ${what}.${all ? ' La caja quedó en cero.' : ''}${sheetsConfigured() ? ' En Google Sheets se actualizaron las pestañas de movimientos y cierres; los reportes exportados antes quedan como estaban hasta que se vuelvan a exportar.' : ''}`;
+    after(() => syncSheets());
+    return `✅ Listo, se borraron ${scope}: ${what}.${all ? ' En la caja quedan solo las rentas de las reservas confirmadas.' : ''}${sheetsConfigured() ? ' En Google Sheets se actualizaron las pestañas de movimientos y cierres; los reportes exportados antes quedan como estaban hasta que se vuelvan a exportar.' : ''}`;
   }
 
   if (name === 'hoy') {

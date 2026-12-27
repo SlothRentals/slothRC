@@ -48,7 +48,7 @@ export function quoteTotals(q: QuoteInput) {
   return { rental, zdUSD, zdCRC, total, advance: Math.round(total / 2), pendingUSD: q.zeroDeductible && !q.rate ? zdUSD : 0 };
 }
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 const forest: RGB = [27, 67, 50];
 const dark: RGB = [15, 42, 31];
 const leaf: RGB = [122, 182, 72];
@@ -59,7 +59,7 @@ const line: RGB = [222, 229, 224];
 const mist: RGB = [244, 248, 243];
 const white: RGB = [255, 255, 255];
 
-async function loadBase64(url: string): Promise<string | null> {
+export async function loadBase64(url: string): Promise<string | null> {
   try {
     const r = await fetch(url);
     if (!r.ok) return null;
@@ -75,11 +75,11 @@ async function loadBase64(url: string): Promise<string | null> {
   }
 }
 
-const FONTS = { regular: 'Inter-Regular', semibold: 'Inter-SemiBold', display: 'Syne-Bold' } as const;
-type Font = keyof typeof FONTS;
+export const FONTS = { regular: 'Inter-Regular', semibold: 'Inter-SemiBold', display: 'Syne-Bold' } as const;
+export type Font = keyof typeof FONTS;
 
 /** Registers the brand fonts. Returns false if any is missing (Helvetica is used then). */
-async function loadFonts(doc: JsPDF): Promise<boolean> {
+export async function loadFonts(doc: JsPDF): Promise<boolean> {
   const names = Object.values(FONTS);
   const files = await Promise.all(names.map((n) => loadBase64(`/fonts/pdf/${n}.ttf`)));
   if (files.some((f) => !f)) return false;
@@ -90,11 +90,11 @@ async function loadFonts(doc: JsPDF): Promise<boolean> {
   return true;
 }
 
-const thousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+export const thousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const day = (iso: string, locale: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 /** Drops characters the embedded fonts can't draw, such as emojis. */
-const clean = (s: string) => s.replace(/[^\n\x20-\x7e\u00a0-\u017f\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20a1\u20ac]/g, '').trim();
+export const clean = (s: string) => s.replace(/[^\n\x20-\x7e\u00a0-\u017f\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20a1\u20ac]/g, '').trim();
 
 export async function buildQuotePdf(q: QuoteInput) {
   const { jsPDF } = await import('jspdf');
