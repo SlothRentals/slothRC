@@ -1,5 +1,4 @@
 import { isRequestAuthorized } from '@/lib/panel/auth';
-import { listReservations } from '@/lib/panel/store';
 import { fleet } from '@/lib/panel/fleet';
 import { todayCR } from '@/lib/panel/dates';
 import {
@@ -12,7 +11,8 @@ import {
   type FinanceEntry,
   type MonthClose,
 } from '@/lib/panel/finance';
-import { deleteClose, deleteEntry, getEntry, getSettings, listCloses, listEntries, saveClose, saveEntries, saveSettings } from '@/lib/panel/financeStore';
+import { deleteClose, deleteEntry, getEntry, listCloses, saveClose, saveEntries, saveSettings } from '@/lib/panel/financeStore';
+import { loadLedger, syncSheets } from '@/lib/panel/ledger';
 import { closesTab, ledgerTab, periodTab, pushTabs, reportTab, sheetsConfigured, typeTab, type SheetTab } from '@/lib/panel/sheets';
 
 export const dynamic = 'force-dynamic';
@@ -25,18 +25,6 @@ const noStore = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: noStore });
 const bad = (error: string, status = 400) => json({ error }, status);
 
-/** Saves the whole ledger (and closes) to Google Sheets; never blocks the panel. */
-async function syncSheets(extra: SheetTab[] = []): Promise<string> {
-  if (!sheetsConfigured()) return 'off';
-  try {
-    const [entries, closes, settings] = await Promise.all([listEntries(), listCloses(), getSettings()]);
-    await pushTabs([ledgerTab(entries, settings), closesTab(closes), ...extra]);
-    return 'ok';
-  } catch (e) {
-    return e instanceof Error ? e.message : 'Error con Google Sheets';
-  }
-}
-
 function isClosed(closes: MonthClose[], date: string) {
   return closes.some((c) => c.month === monthOf(date));
 }
@@ -44,8 +32,8 @@ function isClosed(closes: MonthClose[], date: string) {
 export async function GET(req: Request) {
   if (!(await isRequestAuthorized(req))) return bad('No autorizado', 401);
   try {
-    const [entries, closes, settings] = await Promise.all([listEntries(), listCloses(), getSettings()]);
-    return json({ entries, closes, settings, sheets: sheetsConfigured() });
+    const { entries, upcoming, unpriced, late, closes, settings } = await loadLedger();
+    return json({ entries, upcoming, unpriced, late, closes, settings, sheets: sheetsConfigured() });
   } catch (e) {
     return bad(e instanceof Error ? e.message : 'Error', 500);
   }
@@ -66,6 +54,17 @@ export async function POST(req: Request) {
     if (action === 'save') {
       const e = body.entry as Partial<FinanceEntry> | undefined;
       if (!e) return bad('Falta el movimiento');
+      const partner = (PARTNERS as readonly string[]).includes(String(e.partner)) ? (e.partner as FinanceEntry['partner']) : '';
+      const method = PAY_METHODS.some((m) => m.id === e.method) ? (e.method as FinanceEntry['method']) : '';
+      if (e.reservationId) {
+        // Amount, dates and vehicle belong to the reservation; here only who received it and how.
+        const rental = (await loadLedger()).entries.find((x) => x.reservationId === e.reservationId);
+        if (!rental) return bad('Esa renta ya no está en la caja', 404);
+        if (isClosed(closes, rental.date)) return bad(`${monthLabel(monthOf(rental.date))} ya está cerrado. Reábrelo para cambiar sus movimientos.`);
+        const entry: FinanceEntry = { ...rental, partner, method, updatedAt: new Date().toISOString() };
+        await saveEntries([entry]);
+        return json({ entry, sheets: await syncSheets() });
+      }
       const type = e.type === 'ingreso' ? 'ingreso' : 'gasto';
       const date = String(e.date ?? '');
       const amount = Math.round(Number(e.amount));
@@ -83,10 +82,9 @@ export async function POST(req: Request) {
         amount,
         category: String(e.category ?? 'Otros').slice(0, 80) || 'Otros',
         description: String(e.description ?? '').slice(0, 300),
-        partner: (PARTNERS as readonly string[]).includes(String(e.partner)) ? (e.partner as FinanceEntry['partner']) : '',
-        method: PAY_METHODS.some((m) => m.id === e.method) ? (e.method as FinanceEntry['method']) : '',
+        partner,
+        method,
         vehicle: fleet.some((v) => v.slug === e.vehicle) ? e.vehicle : undefined,
-        reservationId: prev?.reservationId,
         source: prev?.source ?? 'panel',
         createdBy: prev?.createdBy,
         createdAt: prev?.createdAt ?? now,
@@ -99,38 +97,10 @@ export async function POST(req: Request) {
     if (action === 'delete') {
       const prev = await getEntry(String(body.id ?? ''));
       if (!prev) return bad('No existe ese movimiento', 404);
+      if (prev.reservationId) return bad('Esta renta viene de una reserva. Para quitarla, cancela o cambia la reserva.');
       if (isClosed(closes, prev.date)) return bad(`${monthLabel(monthOf(prev.date))} ya está cerrado. Reábrelo para borrar movimientos.`);
       await deleteEntry(prev.id);
       return json({ ok: true, sheets: await syncSheets() });
-    }
-
-    if (action === 'import') {
-      // Adds the income of the month's rentals (confirmed, by pickup date) once each.
-      const month = String(body.month ?? '');
-      if (!MONTH.test(month)) return bad('Mes inválido');
-      if (isClosed(closes, `${month}-01`)) return bad(`${monthLabel(month)} ya está cerrado.`);
-      const [entries, reservations] = await Promise.all([listEntries(), listReservations()]);
-      const done = new Set(entries.map((e) => e.reservationId).filter(Boolean));
-      const now = new Date().toISOString();
-      const fresh: FinanceEntry[] = reservations
-        .filter((r) => r.kind === 'reserva' && r.status === 'confirmada' && r.total > 0 && monthOf(r.start) === month && !done.has(r.id))
-        .map((r) => ({
-          id: crypto.randomUUID(),
-          type: 'ingreso',
-          date: r.start,
-          amount: Math.round(r.total),
-          category: 'Alquiler',
-          description: `${r.customer || 'Cliente'} · ${fleet.find((v) => v.slug === r.vehicle)?.name ?? r.vehicle} · ${r.start} → ${r.end}`,
-          partner: '',
-          method: '',
-          vehicle: r.vehicle,
-          reservationId: r.id,
-          source: 'reservas',
-          createdAt: now,
-          updatedAt: now,
-        }));
-      await saveEntries(fresh);
-      return json({ added: fresh.length, sheets: fresh.length ? await syncSheets() : 'skip' });
     }
 
     if (action === 'close') {
@@ -138,8 +108,12 @@ export async function POST(req: Request) {
       if (!MONTH.test(month)) return bad('Mes inválido');
       if (month > todayCR().slice(0, 7)) return bad('No se puede cerrar un mes que todavía no empieza.');
       if (closes.some((c) => c.month === month)) return bad(`${monthLabel(month)} ya estaba cerrado.`);
-      const [entries, settings] = await Promise.all([listEntries(), getSettings()]);
+      const { entries, upcoming, settings } = await loadLedger();
+      const pending = upcoming.filter((e) => monthOf(e.date) === month).length;
+      if (pending) return bad(`Todavía ${pending === 1 ? 'hay 1 renta' : `hay ${pending} rentas`} por entregar en ${monthLabel(month)}. Ciérralo cuando ya hayan salido, para que entren en el cierre.`);
       const close = buildClose(monthSummary(entries, month, settings), undefined, String(body.note ?? '').slice(0, 300) || undefined);
+      // Freeze the month's rentals, so editing a reservation later can't change a closed month.
+      await saveEntries(entries.filter((e) => e.reservationId && monthOf(e.date) === month));
       await saveClose(close);
       return json({ close, sheets: await syncSheets([reportTab(entries, month, settings)]) });
     }
@@ -165,7 +139,7 @@ export async function POST(req: Request) {
       const from = String(body.from ?? '');
       const to = String(body.to ?? '');
       if (what === 'periodo' ? !MONTH.test(from) || !MONTH.test(to) || to < from : !MONTH.test(month)) return bad('Mes o periodo inválido');
-      const [entries, settings] = await Promise.all([listEntries(), getSettings()]);
+      const { entries, settings } = await loadLedger();
       const tabs: SheetTab[] =
         what === 'periodo'
           ? [periodTab(entries, from, to, settings)]

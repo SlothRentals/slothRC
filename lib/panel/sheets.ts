@@ -344,8 +344,10 @@ export function reportTab(entries: FinanceEntry[], month: string, settings: Fina
   breakdown(t, 'Gastos por categoría', s.expenseByCategory);
   breakdown(t, 'Gastos por socio', s.expenseByPartner);
   breakdown(t, 'Ingresos por categoría', s.incomeByCategory);
+  const names = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [vName(k), v]));
+  if (s.rentals) breakdown(t, 'Ingresos por vehículo', names(s.incomeByVehicle), 'bar');
   if (Object.keys(s.expenseByVehicle).length) {
-    breakdown(t, 'Gastos por vehículo', Object.fromEntries(Object.entries(s.expenseByVehicle).map(([k, v]) => [vName(k), v])), 'bar');
+    breakdown(t, 'Gastos por vehículo', names(s.expenseByVehicle), 'bar');
   }
   return t.done({ money: [2, 3, 4], profit: [] });
 }
