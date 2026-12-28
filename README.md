@@ -84,6 +84,7 @@ Secciones:
 - **Reservas**: lista con búsqueda (cliente, teléfono, vehículo), fechas, entrega, total, adelanto y estado. Al guardar una reserva con correo del huésped se le puede enviar la confirmación (ES/EN) automáticamente.
 - **Cotizar**: arma la cotización (vehículo, fechas, deducible cero, entrega, descuento), descarga el PDF con marca, lo envía por correo o resume por WhatsApp, y la convierte en reserva.
 - **Estadísticas**: por semana, mes o año: cantidad de alquileres, días alquilados, ocupación, ingresos y detalle por vehículo; en vista anual, ingresos por mes.
+- **Avisos** (campana): historial de los últimos 100 avisos y notificaciones al celular o computadora cuando llega un formulario, se registra, cambia o borra un gasto o ingreso, se crea, confirma, cambia o cancela una reserva, o se cierra un mes, desde el panel, la página o Claude. Cada dispositivo las activa con "Activar avisos"; en iPhone hay que agregar antes el panel a la pantalla de inicio. No requiere variables: las claves se crean solas en Redis. Salir del panel o cambiar `PANEL_PASSWORD` las apaga en ese dispositivo.
 - **Finanzas**: las rentas de las reservas confirmadas entran solas a la caja, completas, el día del retiro (`buildLedger` en `lib/panel/finance.ts`); los otros ingresos y los gastos se agregan a mano. Saldo de caja, gastos por socio (Manuel, Carlos, Diego, MDC Capital), cerrar mes, exportar solo gastos o solo ingresos (PDF, CSV, Google Sheets), reporte mensual con estadísticas y corte de varios meses o años.
 
 ---

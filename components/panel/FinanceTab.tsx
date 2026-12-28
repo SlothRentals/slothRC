@@ -566,13 +566,13 @@ function PeriodView({ data, busy, run }: { data: Data; busy: string; run: (key: 
 /* Main                                                                */
 /* ------------------------------------------------------------------ */
 /** `reservations` only signals that the bookings changed, so the cash reloads with them. */
-export default function FinanceTab({ reservations, onReservation }: { reservations: unknown; onReservation: (id: string) => void }) {
+export default function FinanceTab({ reservations, initialMonth, onReservation }: { reservations: unknown; initialMonth?: string; onReservation: (id: string) => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
   const [link, setLink] = useState<SheetLink | null>(null);
   const [fail, setFail] = useState('');
-  const [month, setMonth] = useState(todayCR().slice(0, 7));
+  const [month, setMonth] = useState(initialMonth ?? todayCR().slice(0, 7));
   const [view, setView] = useState<View>('resumen');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState('');

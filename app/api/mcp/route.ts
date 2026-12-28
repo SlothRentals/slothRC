@@ -19,6 +19,7 @@ import { PARTNERS, PAY_METHODS, monthLabel, monthOf, monthSummary, periodLabel, 
 import { deleteCloses, deleteEntries, listCloses, saveEntries, saveSettings } from '@/lib/panel/financeStore';
 import { loadLedger, syncSheets } from '@/lib/panel/ledger';
 import { sheetsConfigured } from '@/lib/panel/sheets';
+import { entryNotice, financeNotice, notify, reservationNotice } from '@/lib/panel/notify';
 import { emailConfigured, reservationEmail, sendEmail } from '@/lib/panel/email';
 import { formUrl, newFormToken } from '@/lib/panel/registro';
 
@@ -460,6 +461,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     if (args.hora_devolucion && TIME.test(String(args.hora_devolucion))) (r as Reservation & { returnTime?: string }).returnTime = String(args.hora_devolucion);
     await saveReservation(r);
     await verifySaved(r);
+    notify(reservationNotice(null, r));
     if (kind === 'reserva') after(() => syncSheets());
     if (kind === 'bloqueo') return `✅ BLOQUEO HECHO Y VERIFICADO EN EL PANEL [${code(r)}]: ${v.name} del ${from} al ${to}.`;
     const mail = r.email
@@ -505,11 +507,13 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     const r = matches[0];
     if (r.status === 'cancelada') return `❌ La reserva [${code(r)}] está CANCELADA; no se puede confirmar. Si la quieren de nuevo, crea una reserva nueva.`;
     if (r.status === 'confirmada') return `✅ La reserva [${code(r)}] YA ESTABA CONFIRMADA: ${vName(r.vehicle)} · ${r.customer} · ${r.start}→${r.end}.`;
+    const prev = { ...r };
     r.status = 'confirmada';
     r.updatedAt = new Date().toISOString();
     r.notes = [r.notes, 'Confirmada desde Claude'].filter(Boolean).join(' · ').slice(0, 2000);
     await saveReservation(r);
     await verifySaved(r);
+    notify(reservationNotice(prev, r));
     after(() => syncSheets());
     return `✅✅ RESERVACIÓN CONFIRMADA ✅✅\nVerificada en el panel: [${code(r)}] ${vName(r.vehicle)} · ${r.customer} · ${r.start}→${r.end}.`;
   }
@@ -522,11 +526,13 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     if (matches.length > 1) return `Hay varias reservas con ese código; usa más caracteres.`;
     const r = matches[0];
     if (r.status === 'cancelada') return `La reserva [${code(r)}] ya estaba cancelada.`;
+    const prev = { ...r };
     r.status = 'cancelada';
     r.updatedAt = new Date().toISOString();
     r.notes = [r.notes, 'Cancelada desde Claude'].filter(Boolean).join(' · ');
     await saveReservation(r);
     await verifySaved(r);
+    notify(reservationNotice(prev, r));
     after(() => syncSheets());
     return `✅ Reserva [${code(r)}] cancelada: ${vName(r.vehicle)} · ${r.customer || 'bloqueo'} · ${r.start}→${r.end}. Las fechas quedaron libres.`;
   }
@@ -561,6 +567,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
       updatedAt: now,
     };
     await saveEntries([entry]);
+    notify(entryNotice(entry, 'nuevo'));
     const { entries, settings } = await loadLedger();
     after(() => syncSheets());
     const s = monthSummary(entries, monthOf(date), settings);
@@ -624,6 +631,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     if (e.reservationId) return `❌ No se borró: [${c}] es una renta que viene de la reserva [${e.reservationId.slice(0, 8)}] (${e.description}). Para quitarla de la caja hay que cancelar la reserva o corregir su total.`;
     if (closes.some((x) => x.month === monthOf(e.date))) throw new Error(`${monthLabel(monthOf(e.date))} está cerrado. Reábrelo en el panel (Caja → Cierres) o usa borrar_finanzas para ese mes.`);
     await deleteEntries([e.id]);
+    notify(entryNotice(e, 'borrado'));
     after(() => syncSheets());
     const { entries: left, settings } = await loadLedger();
     const s = monthSummary(left, monthOf(e.date), settings);
@@ -652,6 +660,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     await deleteEntries(gone.map((e) => e.id));
     await deleteCloses(goneCloses.map((x) => x.month));
     if (all) await saveSettings({ ...settings, initialBalance: 0 });
+    notify(financeNotice(`Se borraron ${scope}`, what));
     after(() => syncSheets());
     return `✅ Listo, se borraron ${scope}: ${what}.${all ? ' En la caja quedan solo las rentas de las reservas confirmadas.' : ''}${sheetsConfigured() ? ' En Google Sheets se actualizaron las pestañas de movimientos y cierres; los reportes exportados antes quedan como estaban hasta que se vuelvan a exportar.' : ''}`;
   }

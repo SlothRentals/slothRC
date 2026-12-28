@@ -5,6 +5,7 @@ import {
   PARTNERS,
   PAY_METHODS,
   buildClose,
+  crcPlain,
   monthLabel,
   monthOf,
   monthSummary,
@@ -13,6 +14,7 @@ import {
 } from '@/lib/panel/finance';
 import { deleteClose, deleteEntry, getEntry, listCloses, saveClose, saveEntries, saveSettings } from '@/lib/panel/financeStore';
 import { loadLedger, syncSheets } from '@/lib/panel/ledger';
+import { entryNotice, financeNotice, notify } from '@/lib/panel/notify';
 import { closesTab, ledgerTab, periodTab, pushTabs, reportTab, sheetsConfigured, typeTab, type SheetTab } from '@/lib/panel/sheets';
 
 export const dynamic = 'force-dynamic';
@@ -91,6 +93,7 @@ export async function POST(req: Request) {
         updatedAt: now,
       };
       await saveEntries([entry]);
+      notify(entryNotice(entry, prev ? 'cambiado' : 'nuevo'));
       return json({ entry, sheets: await syncSheets() });
     }
 
@@ -100,6 +103,7 @@ export async function POST(req: Request) {
       if (prev.reservationId) return bad('Esta renta viene de una reserva. Para quitarla, cancela o cambia la reserva.');
       if (isClosed(closes, prev.date)) return bad(`${monthLabel(monthOf(prev.date))} ya está cerrado. Reábrelo para borrar movimientos.`);
       await deleteEntry(prev.id);
+      notify(entryNotice(prev, 'borrado'));
       return json({ ok: true, sheets: await syncSheets() });
     }
 
@@ -115,6 +119,7 @@ export async function POST(req: Request) {
       // Freeze the month's rentals, so editing a reservation later can't change a closed month.
       await saveEntries(entries.filter((e) => e.reservationId && monthOf(e.date) === month));
       await saveClose(close);
+      notify(financeNotice(`${monthLabel(month)} quedó cerrado`, `Ganancia ${crcPlain(close.net)} · saldo ${crcPlain(close.closing)}`));
       return json({ close, sheets: await syncSheets([reportTab(entries, month, settings)]) });
     }
 
@@ -123,6 +128,7 @@ export async function POST(req: Request) {
       if (!closes.some((c) => c.month === month)) return bad('Ese mes no está cerrado.');
       // Later closes would carry a stale balance, so they reopen too.
       for (const c of closes.filter((c) => c.month >= month)) await deleteClose(c.month);
+      notify(financeNotice(`${monthLabel(month)} se reabrió`, 'Ya se pueden cambiar sus movimientos.'));
       return json({ ok: true, sheets: await syncSheets() });
     }
 
