@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import { isRequestAuthorized } from '@/lib/panel/auth';
 import { deleteReservation, getReservation, listReservations, saveReservation } from '@/lib/panel/store';
 import { syncSheets } from '@/lib/panel/ledger';
+import { notify, reservationNotice } from '@/lib/panel/notify';
 import { cleanupOldDocs, formUrl, newFormToken } from '@/lib/panel/registro';
 import { deleteDocs } from '@/lib/panel/files';
 import type { Reservation } from '@/lib/panel/types';
@@ -86,6 +87,7 @@ export async function POST(req: Request) {
   } catch (e) {
     return fail(e);
   }
+  notify(reservationNotice(prev, r));
   // The rental income lives in the finances: refresh their Google Sheet too.
   if (r.kind === 'reserva' || prev) after(() => syncSheets());
   // Optional confirmation email to the guest (never blocks saving)
@@ -115,6 +117,7 @@ export async function DELETE(req: Request) {
     const prev = await getReservation(id);
     if (prev?.guestFiles) await deleteDocs(Object.values(prev.guestFiles).filter(Boolean) as string[]).catch(() => {});
     await deleteReservation(id);
+    notify(reservationNotice(prev, null));
     after(() => syncSheets());
     return Response.json({ ok: true }, { headers: noStore });
   } catch (e) {

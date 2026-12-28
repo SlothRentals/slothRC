@@ -4,8 +4,9 @@ import { randomUUID } from 'crypto';
 import { DEMO_TOKEN, GENERAL_TOKEN, clashes, demoSummary, formUrl, generalSummary, newFormToken, publicSummary } from '@/lib/panel/registro';
 import { addDays, rentalDays, todayCR } from '@/lib/panel/dates';
 import { uploadsAvailable } from '@/lib/panel/files';
+import { formNotice, formStartedNotice, notify } from '@/lib/panel/notify';
 import { findByFormToken, listReservations, saveReservation } from '@/lib/panel/store';
-import type { GuestCheckin } from '@/lib/panel/types';
+import type { GuestCheckin, Reservation } from '@/lib/panel/types';
 
 export const dynamic = 'force-dynamic';
 const noStore = { 'Cache-Control': 'no-store' };
@@ -80,7 +81,8 @@ export async function POST(req: Request, ctx: Ctx) {
   if (!r.customer) r.customer = c.fullName;
   await saveReservation(r);
 
-  // Let the owners know (only on the first submission).
+  notify(formNotice(r, first));
+  // Email the owners too (only on the first submission).
   const owners = (process.env.EMAIL_BCC || process.env.EMAIL_REPLY_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (first && emailConfigured() && owners.length) {
     const v = fleet.find((f) => f.slug === r.vehicle);
@@ -118,7 +120,7 @@ async function startWebRequest(req: Request) {
   const returnTime = TIME.test(str(b.returnTime, 5)) ? str(b.returnTime, 5) : '';
   const now = new Date().toISOString();
   const token = newFormToken();
-  await saveReservation({
+  const r: Reservation = {
     id: randomUUID(),
     vehicle: unit,
     kind: 'reserva',
@@ -141,6 +143,8 @@ async function startWebRequest(req: Request) {
     formToken: token,
     formSentAt: now,
     source: 'web',
-  });
+  };
+  await saveReservation(r);
+  notify(formStartedNotice(r));
   return Response.json({ ok: true, token, url: formUrl(token) }, { headers: noStore });
 }

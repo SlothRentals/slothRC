@@ -3,7 +3,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { fleet, guestName } from '@/lib/panel/fleet';
 import FinanceTab from './FinanceTab';
-import { IconAlert, IconBan, IconCalendar, IconCar, IconChart, IconCheck, IconEye, IconFile, IconForm, IconIdCard, IconLink, IconList, IconMail, IconPin, IconReceipt, IconWallet } from './PanelIcons';
+import NoticesSheet, { turnOffPush, useNotices } from './NoticesSheet';
+import { IconAlert, IconBan, IconBell, IconCalendar, IconCar, IconChart, IconCheck, IconEye, IconFile, IconForm, IconIdCard, IconLink, IconList, IconMail, IconPin, IconReceipt, IconWallet } from './PanelIcons';
 import { cn, formatCRC } from '@/lib/utils';
 import type { Reservation } from '@/lib/panel/types';
 import { buildQuotePdf, quoteTotals, type QuoteInput } from '@/lib/panel/quotePdf';
@@ -1016,6 +1017,10 @@ export default function AdminPanel() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [config, setConfig] = useState<PanelConfig | null>(null);
   const [toast, setToast] = useState('');
+  const [bell, setBell] = useState<{ seen: string } | null>(null);
+  const [target, setTarget] = useState<string | null>(null); // notice being opened
+  const [financeMonth, setFinanceMonth] = useState<string>();
+  const { notices, publicKey, unread, seen, load: loadNotices, markSeen } = useNotices();
 
   useEffect(() => {
     fetch('/panel/api/config', { cache: 'no-store' })
@@ -1049,7 +1054,50 @@ export default function AdminPanel() {
     return () => clearInterval(t);
   }, [load]);
 
+  // A tapped notification opens the panel with the place in the address, or
+  // sends it here when the panel was already open.
+  useEffect(() => {
+    if (window.location.search) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is only known in the browser
+      setTarget(window.location.href);
+      window.history.replaceState(null, '', '/panel');
+    }
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type !== 'open') return;
+      setLoading(true);
+      load();
+      loadNotices();
+      setTarget(String(e.data.url));
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [load, loadNotices]);
+
+  useEffect(() => {
+    if (!target || loading) return;
+    const q = new URL(target, window.location.origin).searchParams;
+    const r = all.find((x) => x.id === q.get('reserva'));
+    /* eslint-disable react-hooks/set-state-in-effect -- waits for the reservations before opening one */
+    setTarget(null);
+    setBell(null);
+    if (q.get('tab') === 'finanzas') {
+      setFinanceMonth(q.get('mes') ?? undefined);
+      setDraft(null);
+      setTab('finanzas');
+    }
+    if (r) setDraft(r);
+    else if (q.get('reserva')) setToast('Esa reserva ya no existe.');
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [target, loading, all]);
+
+  const openBell = () => {
+    setBell({ seen });
+    markSeen();
+  };
+
   const logout = async () => {
+    await turnOffPush().catch(() => {});
     await fetch('/panel/api/logout', { method: 'POST' }).catch(() => {});
     window.location.replace('/panel/login');
   };
@@ -1070,10 +1118,12 @@ export default function AdminPanel() {
   return (
     <div className="min-h-screen bg-cream pb-24 md:pb-0">
       <header className="sticky top-0 z-30 bg-forest-dark text-white shadow-md md:static md:shadow-none">
-        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 md:gap-4 md:py-4">
+        <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-3 md:gap-4 md:py-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/LOGOSLOTH.png" alt="Sloth Rent a Car" className="h-8 w-auto md:h-9" />
-          <h1 className="font-heading text-lg font-bold md:text-xl">
+          <img src="/images/panel/badge.png" alt="Sloth Rent a Car" className="h-8 w-8 shrink-0 md:hidden" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/LOGOSLOTH.png" alt="Sloth Rent a Car" className="hidden h-9 w-auto md:block" />
+          <h1 className="min-w-0 truncate font-heading text-lg font-bold md:text-xl">
             <span className="md:hidden">{current.label}</span>
             <span className="hidden md:inline">Panel privado</span>
           </h1>
@@ -1092,7 +1142,11 @@ export default function AdminPanel() {
           <button type="button" onClick={() => openNew()} className="ml-auto hidden rounded-lg bg-amber px-4 py-2 text-sm font-semibold text-forest-dark hover:bg-amber-light md:block">
             + Nueva reserva
           </button>
-          <button type="button" onClick={load} aria-label="Actualizar" className="ml-auto flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-lg md:hidden">↻</button>
+          <button type="button" onClick={openBell} aria-label={unread ? `Avisos, ${unread} sin leer` : 'Avisos'} className="relative ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 md:ml-0">
+            <IconBell className="h-5 w-5" />
+            {unread > 0 && <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber px-1 text-[11px] font-bold text-forest-dark">{unread > 9 ? '9+' : unread}</span>}
+          </button>
+          <button type="button" onClick={() => { load(); loadNotices(); }} aria-label="Actualizar" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-lg md:hidden">↻</button>
           <button type="button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión" className="flex h-9 shrink-0 items-center justify-center rounded-full bg-white/10 px-3 text-xs font-medium text-white/80 hover:text-white md:text-sm">Salir</button>
         </div>
       </header>
@@ -1115,6 +1169,8 @@ export default function AdminPanel() {
             {tab === 'reservas' && <ListTab all={all} onOpen={(r) => setDraft(r)} />}
             {tab === 'estadisticas' && <StatsTab all={all} />}
             {tab === 'finanzas' && <FinanceTab
+                key={financeMonth}
+                initialMonth={financeMonth}
                 reservations={all}
                 onReservation={(id) => {
                   const r = all.find((x) => x.id === id);
@@ -1152,6 +1208,8 @@ export default function AdminPanel() {
           </button>
         ))}
       </nav>
+
+      {bell && <NoticesSheet notices={notices} publicKey={publicKey} seen={bell.seen} onOpen={setTarget} onClose={() => setBell(null)} />}
 
       {draft && (
         <ReservationForm

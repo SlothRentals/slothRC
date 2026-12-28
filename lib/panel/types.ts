@@ -50,3 +50,13 @@ export interface GuestCheckin {
 }
 
 export type GuestFiles = { doc?: string; license?: string; receipt?: string }; // private blob pathnames
+
+/** A notice for the owners: shown under the bell and pushed to their devices. */
+export interface Notice {
+  id: string;
+  at: string; // ISO
+  kind: 'formulario' | 'gasto' | 'ingreso' | 'reserva' | 'caja';
+  title: string;
+  body: string;
+  url: string; // where the panel opens when tapped
+}

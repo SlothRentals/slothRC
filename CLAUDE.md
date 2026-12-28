@@ -7,6 +7,7 @@ Sitio bilingüe (Next.js 16, Tailwind 4, next-intl) y panel privado de reservas.
 - Panel: `components/panel/AdminPanel.tsx`; finanzas en `FinanceTab.tsx`; API en `app/panel/api/`.
 - PDF de cotización: `lib/panel/quotePdf.ts`. PDF de finanzas: `lib/panel/financePdf.ts`. Correos: `lib/panel/email.ts`.
 - Conector de Claude (MCP): `app/api/mcp/route.ts`. Formulario del huésped: `app/registro/`, `components/registro/GuestForm.tsx`.
+- Avisos al celular (campana y push): textos y envío en `lib/panel/notify.ts`, `public/panel-sw.js`, `components/panel/NoticesSheet.tsx`. Todo lo que guarde datos del negocio debe llamar a `notify()`.
 - Disponibilidad pública: `app/api/availability/route.ts`, `lib/useAvailability.ts`.
 
 ## Cotización en PDF, sin panel ni navegador
