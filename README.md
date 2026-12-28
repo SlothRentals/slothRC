@@ -46,6 +46,12 @@ El tipo de cambio se obtiene de la API de Hacienda a través de `app/api/exchang
 
 ---
 
+## Disponibilidad en la página
+
+La página pública consulta `/api/availability?from=AAAA-MM-DD&to=AAAA-MM-DD`, que lee las reservas del panel en el momento y responde solo qué modelos están libres (sin datos de clientes). Cuentan como ocupados los días de entrega y devolución, las reservas pendientes y los bloqueos, igual que en el panel. El formulario de reserva no deja continuar ni enviar el WhatsApp si el vehículo no está libre.
+
+---
+
 ## Panel privado (`/panel`)
 
 Panel solo para los dueños en `https://slothrentacar.com/panel`, protegido con contraseña: se entra en `/panel/login`, y la opción "Recordarme en este dispositivo" mantiene la sesión 90 días (cookie firmada; cambiar `PANEL_PASSWORD` cierra todas las sesiones). Basic Auth sigue funcionando como respaldo. No cambia nada de la página pública.
@@ -63,7 +69,7 @@ Variables de entorno (Vercel → Settings → Environment Variables):
 | `EMAIL_BCC` | Opcional: correo(s) de los dueños, separados por coma, que reciben copia de cada confirmación. |
 | `BLOB_STORE_ID` / `BLOB_READ_WRITE_TOKEN` | Los agrega Vercel al conectar un **Blob privado** al proyecto. Ahí se guardan las fotos de cédula, licencia y comprobante del formulario de registro (se borran 30 días después de la devolución). |
 | `SITE_URL` | Opcional: dirección pública del sitio para el logo de los correos (por defecto, la de producción en Vercel). |
-| `ANTHROPIC_API_KEY` | Clave de la API de Claude para el Asistente IA. |
+| `GOOGLE_SHEETS_WEBHOOK_URL` / `GOOGLE_SHEETS_SECRET` | Opcional: conecta Finanzas con una hoja de Google Sheets (ver `docs/google-sheets.md`). |
 | `MCP_SECRET` | Clave secreta (mínimo 16 caracteres) del conector para la app de Claude (`/api/mcp`). |
 
 ### Conector para la app de Claude (`/api/mcp`)
@@ -77,8 +83,8 @@ Secciones:
 - **Por vehículo**: calendario mensual de un vehículo (cómodo en el celular) y búsqueda por rango de fechas de qué vehículos están libres.
 - **Reservas**: lista con búsqueda (cliente, teléfono, vehículo), fechas, entrega, total, adelanto y estado. Al guardar una reserva con correo del huésped se le puede enviar la confirmación (ES/EN) automáticamente.
 - **Cotizar**: arma la cotización (vehículo, fechas, deducible cero, entrega, descuento), descarga el PDF con marca, lo envía por correo o resume por WhatsApp, y la convierte en reserva.
-- **Asistente IA**: chat para preguntar disponibilidad, entregas o ingresos en lenguaje normal; responde con los datos reales de las reservas.
 - **Estadísticas**: por semana, mes o año: cantidad de alquileres, días alquilados, ocupación, ingresos y detalle por vehículo; en vista anual, ingresos por mes.
+- **Finanzas**: las rentas de las reservas confirmadas entran solas a la caja, completas, el día del retiro (`buildLedger` en `lib/panel/finance.ts`); los otros ingresos y los gastos se agregan a mano. Saldo de caja, gastos por socio (Manuel, Carlos, Diego, MDC Capital), cerrar mes, exportar solo gastos o solo ingresos (PDF, CSV, Google Sheets), reporte mensual con estadísticas y corte de varios meses o años.
 
 ---
 

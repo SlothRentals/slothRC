@@ -1,12 +1,16 @@
+import { after } from 'next/server';
 import { isRequestAuthorized } from '@/lib/panel/auth';
 import { deleteReservation, getReservation, listReservations, saveReservation } from '@/lib/panel/store';
+import { syncSheets } from '@/lib/panel/ledger';
 import { cleanupOldDocs, formUrl, newFormToken } from '@/lib/panel/registro';
 import { deleteDocs } from '@/lib/panel/files';
 import type { Reservation } from '@/lib/panel/types';
-import { fleet } from '@/lib/fleet';
+import { fleet } from '@/lib/panel/fleet';
 import { emailConfigured, reservationEmail, sendEmail } from '@/lib/panel/email';
 
 export const dynamic = 'force-dynamic';
+// Google Sheets is updated after answering and can take a while.
+export const maxDuration = 60;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -82,6 +86,8 @@ export async function POST(req: Request) {
   } catch (e) {
     return fail(e);
   }
+  // The rental income lives in the finances: refresh their Google Sheet too.
+  if (r.kind === 'reserva' || prev) after(() => syncSheets());
   // Optional confirmation email to the guest (never blocks saving)
   let emailStatus: 'sent' | 'skipped' | string = 'skipped';
   if (body.sendEmail && r.kind === 'reserva' && r.status !== 'cancelada' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email)) {
@@ -109,6 +115,7 @@ export async function DELETE(req: Request) {
     const prev = await getReservation(id);
     if (prev?.guestFiles) await deleteDocs(Object.values(prev.guestFiles).filter(Boolean) as string[]).catch(() => {});
     await deleteReservation(id);
+    after(() => syncSheets());
     return Response.json({ ok: true }, { headers: noStore });
   } catch (e) {
     return fail(e);

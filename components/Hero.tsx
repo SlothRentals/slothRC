@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { useTranslations } from 'next-intl';
 import { fleet } from '@/lib/fleet';
 import { isSantaFeAvailable } from '@/lib/utils';
+import { useAvailability } from '@/lib/useAvailability';
 import ReservationModal from './ReservationModal';
 
 const fadeUp = {
@@ -36,6 +37,24 @@ export default function Hero() {
   const availableVehicles = fleet.filter(
     (v) => !(v.note === 'availability-limited' && !isSantaFeAvailable())
   );
+
+  const { availability } = useAvailability(pickupDate, returnDate, !modalOpen);
+  const freeSlugs = availability.status === 'ok' ? availability.free : null;
+  const freeCount = availableVehicles.filter((v) => freeSlugs?.includes(v.slug)).length;
+  const taken = !!freeSlugs && !!vehicleSlug && !freeSlugs.includes(vehicleSlug);
+  const blocked = !!freeSlugs && (taken || freeCount === 0);
+  const availabilityText =
+    availability.status === 'loading'
+      ? t('checking')
+      : !freeSlugs
+        ? ''
+        : freeCount === 0
+          ? t('noneFree')
+          : taken
+            ? t('taken', { n: freeCount })
+            : vehicleSlug
+              ? t('free')
+              : t('freeCount', { n: freeCount });
 
   function handleSearch() {
     setModalOpen(true);
@@ -171,17 +190,25 @@ export default function Hero() {
                 >
                   <option value="" className="text-forest bg-forest-dark">{t('vehicleAny')}</option>
                   {availableVehicles.map((v) => (
-                    <option key={v.slug} value={v.slug} className="text-white bg-forest-dark">
-                      {v.name} {v.year}
+                    <option key={v.slug} value={v.slug} disabled={!!freeSlugs && !freeSlugs.includes(v.slug)} className="text-white bg-forest-dark">
+                      {v.name} {v.year}{freeSlugs && !freeSlugs.includes(v.slug) ? ` — ${t('notAvailable')}` : ''}
                     </option>
                   ))}
                 </select>
               </div>
+
+              <p
+                aria-live="polite"
+                className={`empty:hidden px-5 py-3 border-t border-white/10 text-sm font-medium ${blocked ? 'text-amber' : 'text-white'}`}
+              >
+                {availabilityText}
+              </p>
             </div>
 
             <button
               onClick={handleSearch}
-              className="mt-4 w-full bg-amber hover:bg-amber-dark text-forest-dark font-semibold px-8 py-4 rounded-2xl text-base transition-all duration-200 hover:scale-[1.01] active:scale-95 shadow-lg shadow-amber/20"
+              disabled={blocked}
+              className="disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:scale-100 mt-4 w-full bg-amber hover:bg-amber-dark text-forest-dark font-semibold px-8 py-4 rounded-2xl text-base transition-all duration-200 hover:scale-[1.01] active:scale-95 shadow-lg shadow-amber/20"
             >
               {t('searchCta')}
             </button>

@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto';
 import { siteUrl } from './email';
 import { addDays, todayCR } from './dates';
 import { deleteDocs, uploadsAvailable } from './files';
-import { fleet } from '@/lib/fleet';
+import { fleet, guestName, unitsOf } from '@/lib/panel/fleet';
 import { deleteReservation, saveReservation } from './store';
 import type { Reservation } from './types';
 
@@ -14,13 +14,17 @@ export const WEB_DRAFT_DAYS = 3;
 // Guest documents are deleted 30 days after the vehicle is returned.
 export const KEEP_DOCS_DAYS = 30;
 
+/** Web request the guest never finished: it no longer holds the vehicle. */
+export const isStaleDraft = (r: Reservation) =>
+  r.source === 'web' && !r.checkin && r.status === 'pendiente' &&
+  r.createdAt < new Date(Date.now() - WEB_DRAFT_DAYS * 86_400_000).toISOString();
+
 export async function cleanupOldDocs(all: Reservation[]): Promise<Reservation[]> {
   const cutoff = addDays(todayCR(), -KEEP_DOCS_DAYS);
   // Web requests the guest never finished: removed after WEB_DRAFT_DAYS.
-  const draftCutoff = new Date(Date.now() - WEB_DRAFT_DAYS * 86_400_000).toISOString();
   const kept: Reservation[] = [];
   for (const r of all) {
-    if (r.source === 'web' && !r.checkin && r.status === 'pendiente' && r.createdAt < draftCutoff) {
+    if (isStaleDraft(r)) {
       try {
         await deleteDocs(Object.values(r.guestFiles ?? {}).filter(Boolean) as string[]);
         await deleteReservation(r.id);
@@ -53,7 +57,7 @@ export function publicSummary(r: Reservation) {
     email: r.email,
     phone: r.phone,
     lang: r.lang === 'en' ? 'en' : 'es',
-    vehicle: v ? { name: v.name, year: v.year, image: v.image, passengers: v.passengers } : { name: r.vehicle, year: 0, image: '', passengers: 0 },
+    vehicle: v ? { name: guestName(v), year: v.year, image: v.image, passengers: v.passengers } : { name: r.vehicle, year: 0, image: '', passengers: 0 },
     start: r.start,
     end: r.end,
     pickupTime: r.pickupTime || '',
@@ -88,20 +92,25 @@ const active = (r: Reservation) => r.status !== 'cancelada';
 export const clashes = (all: Reservation[], vehicle: string, start: string, end: string) =>
   all.some((r) => active(r) && r.vehicle === vehicle && r.start <= end && start <= r.end);
 
+/** Public models with at least one free unit for the whole range (pickup and return days included). */
+export const freeModels = (all: Reservation[], start: string, end: string) =>
+  fleet.filter((v) => !v.twinOf && unitsOf(v.slug).some((u) => !clashes(all, u, start, end))).map((v) => v.slug);
+
 export function generalSummary(all: Reservation[] | null, start?: string | null, end?: string | null) {
   const okDates = Boolean(start && end && /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && start < end);
+  const free = okDates && all ? freeModels(all, start!, end!) : null;
   return {
     general: true,
     lang: 'es' as const,
     uploads: uploadsAvailable(),
     today: todayCR(),
-    fleet: fleet.map((v) => ({
+    fleet: fleet.filter((v) => !v.twinOf).map((v) => ({
       slug: v.slug,
       name: v.name,
       year: v.year,
       image: v.image,
       passengers: v.passengers,
-      available: !(okDates && all && clashes(all, v.slug, start!, end!)),
+      available: !free || free.includes(v.slug),
     })),
   };
 }
