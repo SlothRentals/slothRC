@@ -68,12 +68,12 @@ async function verifySaved(r: Reservation): Promise<Reservation> {
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // Sends the guest the same reservation email the panel sends (same template,
-// same Resend account, EMAIL_BCC copy included). Never throws: the booking is
+// same sender, EMAIL_BCC copy included). Never throws: the booking is
 // already saved, so a mail problem is reported as a line for the owner.
 async function sendGuestEmail(r: Reservation, withForm: boolean): Promise<string> {
   if (r.kind !== 'reserva' || r.status === 'cancelada') return '📧 No se envió correo (no es una reserva activa).';
   if (!EMAIL.test(r.email)) return `⚠️ No se envió el correo: "${r.email}" no parece un correo válido.`;
-  if (!emailConfigured()) return '⚠️ No se envió el correo: el envío de correos no está configurado en el panel (faltan RESEND_API_KEY y EMAIL_FROM en Vercel).';
+  if (!emailConfigured()) return '⚠️ No se envió el correo: el envío de correos no está configurado en el panel (falta conectar Google o Resend en Vercel).';
   try {
     if (withForm && !r.formToken && !r.checkin) {
       r.formToken = newFormToken();
