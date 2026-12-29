@@ -27,6 +27,15 @@ Google abierta en el celular o la compu).
 
 La URL sola no sirve sin la clave, y la hoja sigue siendo privada de tu cuenta.
 
+## Correos del panel
+
+Las confirmaciones de reserva y las cotizaciones salen por este mismo script,
+desde la cuenta de Google dueña de la hoja (límite de Google: unos 100
+destinatarios por día en cuentas gratuitas). No hacen falta más variables. Una
+sola vez, en Apps Script: elegir la función `probarCorreo`, tocar **Ejecutar** y
+aceptar el permiso; llega un correo de prueba a esa cuenta. Si en Vercel están
+`RESEND_API_KEY` y `EMAIL_FROM`, los correos salen por Resend.
+
 ## Si se actualiza el script
 
 Pega la versión nueva en Apps Script, guarda y ve a **Implementar → Administrar

@@ -221,7 +221,7 @@ function ReservationForm({
               <input type="checkbox" className="mt-1" checked={sendEmail} disabled={!f.email} onChange={(e) => setSendEmail(e.target.checked)} />
               <span>
                 Enviar correo de confirmación al huésped al guardar
-                {config && !config.email && <span className="block text-xs text-rose-700">El correo aún no está configurado en Vercel (RESEND_API_KEY y EMAIL_FROM).</span>}
+                {config && !config.email && <span className="block text-xs text-rose-700">El correo aún no está configurado en Vercel (falta conectar Google o Resend).</span>}
               </span>
             </label>
           )}
@@ -967,7 +967,7 @@ function QuoteTab({ config, onBook }: { config: PanelConfig | null; onBook: (d: 
         <button type="button" onClick={email} disabled={!!busy || !q.email} className="w-full rounded-lg border border-forest py-2.5 text-sm font-semibold text-forest disabled:opacity-40">
           {busy === 'mail' ? 'Enviando…' : <><IconMail className="inline h-4 w-4 align-[-3px]" /> Enviar PDF por correo</>}
         </button>
-        {config && !config.email && <p className="text-xs text-rose-700">El envío por correo necesita RESEND_API_KEY y EMAIL_FROM en Vercel.</p>}
+        {config && !config.email && <p className="text-xs text-rose-700">El envío por correo necesita conectar Google o Resend en Vercel.</p>}
         <button type="button" onClick={whatsapp} disabled={!q.phone} className="w-full rounded-lg bg-[#25D366] py-2.5 text-sm font-semibold text-white disabled:opacity-40">
           WhatsApp con el resumen
         </button>

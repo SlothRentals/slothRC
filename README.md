@@ -63,7 +63,7 @@ Variables de entorno (Vercel → Settings → Environment Variables):
 | `PANEL_PASSWORD` | Contraseña del panel (obligatoria; sin ella el panel queda bloqueado) |
 | `PANEL_USER` | Usuario (opcional, por defecto `admin`) |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Base de datos Upstash Redis donde se guardan las reservas (Vercel → Storage → Upstash Redis las crea solas). También acepta `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`. En desarrollo local, sin estas variables, se guarda en `.data/panel.json`. |
-| `RESEND_API_KEY` | Clave de [Resend](https://resend.com) para enviar correos (confirmación de reserva y cotizaciones). |
+| `RESEND_API_KEY` | Clave de [Resend](https://resend.com) para enviar correos (confirmación de reserva y cotizaciones). Opcional: sin ella, salen por la cuenta de Google conectada en Finanzas (ver `docs/google-sheets.md`). |
 | `EMAIL_FROM` | Remitente, p. ej. `Sloth Rent a Car <reservas@slothrentacar.com>` (el dominio debe estar verificado en Resend). |
 | `EMAIL_REPLY_TO` | Opcional: correo donde llegan las respuestas de los clientes. |
 | `EMAIL_BCC` | Opcional: correo(s) de los dueños, separados por coma, que reciben copia de cada confirmación. |

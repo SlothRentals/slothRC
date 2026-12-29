@@ -2,21 +2,58 @@ import type { Reservation } from './types';
 import { fleet, guestName } from '@/lib/panel/fleet';
 import { formatCRC } from '@/lib/utils';
 import { rentalDays } from './dates';
+import { sheetsConfigured } from './sheets';
 
-// Emails are sent with Resend (https://resend.com) through its REST API.
-// Env: RESEND_API_KEY (required), EMAIL_FROM e.g. "Sloth Rent a Car <reservas@slothrentacar.com>"
+// Two ways to send, picked by what is configured:
+// 1. Resend (https://resend.com), when RESEND_API_KEY and EMAIL_FROM are set.
+// 2. Otherwise the owners' Google account, through the same Apps Script web app
+//    that writes the finance spreadsheet (docs/google-sheets.md). It uses
+//    GOOGLE_SHEETS_WEBHOOK_URL and GOOGLE_SHEETS_SECRET; nothing else to set up.
+// Env for Resend: EMAIL_FROM e.g. "Sloth Rent a Car <reservas@slothrentacar.com>"
 // (the domain must be verified in Resend), EMAIL_REPLY_TO (optional),
-// EMAIL_BCC (optional, owners get a copy of every guest email).
-export const emailConfigured = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+// EMAIL_BCC (optional, owners get a copy of every guest email). The last two
+// also apply when sending with Google.
+const resendConfigured = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+export const emailConfigured = () => resendConfigured() || sheetsConfigured();
 
 export interface Attachment {
   filename: string;
   content: string; // base64
 }
 
-export async function sendEmail(opts: { to: string; subject: string; html: string; attachments?: Attachment[] }) {
-  if (!emailConfigured()) throw new Error('El correo no está configurado (faltan RESEND_API_KEY y EMAIL_FROM).');
+interface Email {
+  to: string;
+  subject: string;
+  html: string;
+  attachments?: Attachment[];
+}
+
+async function sendWithGoogle(opts: Email, bcc: string[]) {
+  const res = await fetch(process.env.GOOGLE_SHEETS_WEBHOOK_URL!, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      secret: process.env.GOOGLE_SHEETS_SECRET,
+      email: { ...opts, bcc: bcc.join(','), replyTo: process.env.EMAIL_REPLY_TO || undefined },
+    }),
+    redirect: 'follow',
+    cache: 'no-store',
+  });
+  let data: { ok?: boolean; sent?: boolean; error?: string } = {};
+  try {
+    data = JSON.parse(await res.text());
+  } catch {
+    throw new Error(`Google respondió algo inesperado al enviar el correo (HTTP ${res.status}).`);
+  }
+  if (!data.ok) throw new Error(`Google no envió el correo: ${data.error || 'error desconocido'}`);
+  // Scripts from before email support answer ok without sending anything.
+  if (!data.sent) throw new Error('El correo NO se envió: falta actualizar el script de Google (ver docs/google-sheets.md).');
+}
+
+export async function sendEmail(opts: Email) {
+  if (!emailConfigured()) throw new Error('El correo no está configurado (falta conectar Google o Resend).');
   const bcc = (process.env.EMAIL_BCC || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!resendConfigured()) return sendWithGoogle(opts, bcc);
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },

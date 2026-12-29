@@ -42,6 +42,10 @@ function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     if (body.secret !== SECRET) return reply({ ok: false, error: 'Clave incorrecta (GOOGLE_SHEETS_SECRET).' });
+    if (body.email) {
+      sendMail(body.email);
+      return reply({ ok: true, sent: true });
+    }
     const ss = book();
     ss.setSpreadsheetLocale('es_CR');
     (body.sheets || []).forEach(function (t) { writeTab(ss, t); });
@@ -54,6 +58,29 @@ function doPost(e) {
   } catch (err) {
     return reply({ ok: false, error: String(err) });
   }
+}
+
+// Sends the panel's emails (bookings and quotes) from this Google account.
+function sendMail(m) {
+  const msg = { to: m.to, subject: m.subject, htmlBody: m.html, body: 'Sloth Rent a Car · WhatsApp +506 7189 6080', name: 'Sloth Rent a Car' };
+  if (m.bcc) msg.bcc = m.bcc;
+  if (m.replyTo) msg.replyTo = m.replyTo;
+  if (m.attachments && m.attachments.length) {
+    msg.attachments = m.attachments.map(function (a) {
+      return Utilities.newBlob(Utilities.base64Decode(a.content), 'application/pdf', a.filename);
+    });
+  }
+  MailApp.sendEmail(msg);
+}
+
+// Run this once from the editor (Ejecutar): Google asks for permission to send
+// email, and a test arrives in your own inbox.
+function probarCorreo() {
+  sendMail({
+    to: Session.getEffectiveUser().getEmail(),
+    subject: 'Prueba de correo · Sloth Rent a Car',
+    html: '<p>Listo: el panel ya tiene permiso para enviar correos desde esta cuenta.</p>',
+  });
 }
 
 function writeTab(ss, t) {
